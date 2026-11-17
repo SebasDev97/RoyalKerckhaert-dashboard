@@ -1,0 +1,23 @@
+# Secrets – README tells you to put passwords in .env for use on the line
+.env
+.env.*
+!.env.example
+
+# macOS
+.DS_Store
+
+# Python (simulator)
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# Editors
+.vscode/
+.idea/
+*.swp
+
+# Local overrides / scratch
+docker-compose.override.yml
+*.log
