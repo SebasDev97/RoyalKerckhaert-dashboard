@@ -1,0 +1,981 @@
+{
+  "uid": "kh-operator",
+  "title": "Lijn – Operator",
+  "description": "Operatorscherm voor de Exor eX710 (1280x800). Openen met ?kiosk voor volledig scherm.",
+  "tags": [
+    "kerckhaert",
+    "prototype",
+    "operator"
+  ],
+  "timezone": "browser",
+  "editable": true,
+  "graphTooltip": 1,
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "5s",
+  "time": {
+    "from": "now-8h",
+    "to": "now"
+  },
+  "timepicker": {
+    "refresh_intervals": [
+      "5s",
+      "10s",
+      "30s",
+      "1m",
+      "5m",
+      "15m"
+    ]
+  },
+  "templating": {
+    "list": []
+  },
+  "annotations": {
+    "list": [
+      {
+        "builtIn": 1,
+        "datasource": {
+          "type": "grafana",
+          "uid": "-- Grafana --"
+        },
+        "enable": true,
+        "hide": true,
+        "iconColor": "rgba(0, 211, 255, 1)",
+        "name": "Annotations & Alerts",
+        "type": "dashboard"
+      }
+    ]
+  },
+  "links": [
+    {
+      "title": "Dashboards",
+      "type": "dashboards",
+      "tags": [
+        "kerckhaert"
+      ],
+      "asDropdown": true,
+      "includeVars": false,
+      "keepTime": false,
+      "icon": "external link",
+      "targetBlank": false,
+      "tooltip": "",
+      "url": ""
+    }
+  ],
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Machinestatus",
+      "description": "",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 5
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "timescale"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "timescale"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT state AS \"Status\" FROM machine_state ORDER BY time DESC LIMIT 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "PRODUCTIE": {
+                  "color": "green",
+                  "index": 0,
+                  "text": "PRODUCTIE"
+                },
+                "STORING": {
+                  "color": "red",
+                  "index": 1,
+                  "text": "STORING"
+                },
+                "STILSTAND": {
+                  "color": "orange",
+                  "index": 2,
+                  "text": "STILSTAND"
+                },
+                "KALIBRATIE": {
+                  "color": "blue",
+                  "index": 3,
+                  "text": "KALIBRATIE"
+                },
+                "OMSTELLEN": {
+                  "color": "purple",
+                  "index": 4,
+                  "text": "OMSTELLEN"
+                },
+                "UIT": {
+                  "color": "#6e6e6e",
+                  "index": 5,
+                  "text": "UIT"
+                }
+              }
+            }
+          ],
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#6e6e6e",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/^Status$/"
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "orientation": "auto",
+        "wideLayout": true,
+        "showPercentChange": false,
+        "text": {
+          "valueSize": 44
+        }
+      }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Product",
+      "description": "",
+      "gridPos": {
+        "x": 6,
+        "y": 0,
+        "w": 4,
+        "h": 5
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "timescale"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "timescale"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT product AS \"Product\" FROM machine_state ORDER BY time DESC LIMIT 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/^Product$/"
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "orientation": "auto",
+        "wideLayout": true,
+        "showPercentChange": false,
+        "text": {
+          "valueSize": 30
+        }
+      }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Productie deze dienst",
+      "description": "Goede stuks sinds begin van de dienst (06-14, 14-22, 22-06) tegenover het naar rato berekende doel.",
+      "gridPos": {
+        "x": 10,
+        "y": 0,
+        "w": 5,
+        "h": 5
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "timescale"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "timescale"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "WITH s AS (SELECT fn_shift_start() AS t0),\n     cur AS (SELECT product FROM machine_state ORDER BY time DESC LIMIT 1)\nSELECT count(*) FILTER (WHERE c.good) AS \"Goed\",\n       round(extract(epoch FROM now() - (SELECT t0 FROM s)) / 3600.0\n             * (SELECT target_per_hour FROM product WHERE code = (SELECT product FROM cur)))::int AS \"Doel tot nu\"\nFROM cycle c\nWHERE c.time >= (SELECT t0 FROM s)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Doel tot nu"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#8e8e8e"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value_and_name",
+        "orientation": "vertical",
+        "wideLayout": true,
+        "showPercentChange": false,
+        "text": {
+          "valueSize": 30
+        }
+      }
+    },
+    {
+      "id": 4,
+      "type": "gauge",
+      "title": "% van doel",
+      "description": "",
+      "gridPos": {
+        "x": 15,
+        "y": 0,
+        "w": 4,
+        "h": 5
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "timescale"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "timescale"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "WITH s AS (SELECT fn_shift_start() AS t0),\n     cur AS (SELECT product FROM machine_state ORDER BY time DESC LIMIT 1)\nSELECT 100.0 * count(*) FILTER (WHERE c.good)\n       / nullif(extract(epoch FROM now() - (SELECT t0 FROM s)) / 3600.0\n                * (SELECT target_per_hour FROM product WHERE code = (SELECT product FROM cur)), 0) AS \"Van doel\"\nFROM cycle c\nWHERE c.time >= (SELECT t0 FROM s)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 0,
+          "min": 0,
+          "max": 120,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 80
+              },
+              {
+                "color": "green",
+                "value": 95
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "showThresholdLabels": false,
+        "showThresholdMarkers": true,
+        "orientation": "auto",
+        "minVizHeight": 75,
+        "minVizWidth": 75,
+        "sizing": "auto"
+      }
+    },
+    {
+      "id": 5,
+      "type": "stat",
+      "title": "Cyclustijd (laatste 5 min)",
+      "description": "",
+      "gridPos": {
+        "x": 19,
+        "y": 0,
+        "w": 5,
+        "h": 5
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "timescale"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "timescale"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT round(avg(cycle_time_s)::numeric, 2) AS \"Actueel\",\n       (SELECT nominal_cycle_s FROM product\n         WHERE code = (SELECT product FROM machine_state ORDER BY time DESC LIMIT 1)) AS \"Nominaal\"\nFROM cycle\nWHERE time > now() - interval '5 minutes' AND cycle_time_s < 5"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "decimals": 2,
+          "noValue": "–",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Nominaal"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#8e8e8e"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value_and_name",
+        "orientation": "vertical",
+        "wideLayout": true,
+        "showPercentChange": false,
+        "text": {
+          "valueSize": 30
+        }
+      }
+    },
+    {
+      "id": 6,
+      "type": "table",
+      "title": "Actieve storing",
+      "description": "",
+      "gridPos": {
+        "x": 0,
+        "y": 5,
+        "w": 18,
+        "h": 4
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "timescale"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "timescale"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT d.code AS \"Code\", d.message AS \"Melding\", d.action AS \"Wat te doen\", a.start_time AS \"Sinds\"\nFROM alarm a JOIN alarm_def d USING (code)\nWHERE a.end_time IS NULL\nUNION ALL\nSELECT '', 'Geen actieve storingen', '', NULL\nWHERE NOT EXISTS (SELECT 1 FROM alarm WHERE end_time IS NULL)\nORDER BY 4 DESC NULLS LAST"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "left",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "inspect": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Code"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 80
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Sinds"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 110
+              },
+              {
+                "id": "unit",
+                "value": "dateTimeAsLocalNoDateIfToday"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Melding"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 380
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "red"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "Geen actieve storingen": {
+                        "color": "green",
+                        "index": 0
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "lg",
+        "footer": {
+          "show": false,
+          "reducer": [
+            "sum"
+          ],
+          "fields": ""
+        }
+      }
+    },
+    {
+      "id": 7,
+      "type": "stat",
+      "title": "Afkeur deze dienst",
+      "description": "",
+      "gridPos": {
+        "x": 18,
+        "y": 5,
+        "w": 6,
+        "h": 4
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "timescale"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "timescale"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT count(*) FILTER (WHERE NOT good) AS \"Stuks\",\n       100.0 * count(*) FILTER (WHERE NOT good) / nullif(count(*), 0) AS \"Afkeur %\"\nFROM cycle\nWHERE time >= fn_shift_start()"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 0,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Afkeur %"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "decimals",
+                "value": 2
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "green",
+                      "value": null
+                    },
+                    {
+                      "color": "orange",
+                      "value": 1
+                    },
+                    {
+                      "color": "red",
+                      "value": 2
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value_and_name",
+        "orientation": "auto",
+        "wideLayout": true,
+        "showPercentChange": false,
+        "text": {
+          "valueSize": 26
+        }
+      }
+    },
+    {
+      "id": 8,
+      "type": "table",
+      "title": "Kalibratiecheck – laatste meting van het huidige product",
+      "description": "Laatst gemeten kalibratiewaarden tegenover de referentiewaarden (calibration_reference) van het huidige product.",
+      "gridPos": {
+        "x": 0,
+        "y": 9,
+        "w": 13,
+        "h": 7
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "timescale"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "timescale"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "WITH cur AS (SELECT product FROM machine_state ORDER BY time DESC LIMIT 1),\n     att AS (SELECT a.* FROM calibration_attempt a\n             WHERE a.product = (SELECT product FROM cur)\n             ORDER BY a.time DESC LIMIT 1)\nSELECT p.name                                  AS \"Parameter\",\n       round(v.value::numeric, 2)              AS \"Gemeten\",\n       round(r.value::numeric, 2)              AS \"Referentie\",\n       round((v.value - r.value)::numeric, 2)  AS \"Afwijking\",\n       round(r.tolerance::numeric, 2)          AS \"Tolerantie ±\",\n       CASE WHEN abs(v.value - r.value) <= r.tolerance THEN 'OK' ELSE 'AANPASSEN' END AS \"Status\"\nFROM att\nJOIN calibration_value v     ON v.attempt_id = att.id\nJOIN calibration_reference r ON r.product = att.product AND r.param = v.param\nJOIN calibration_param p     ON p.param = v.param\nORDER BY p.sort_order"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "inspect": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Parameter"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 260
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Status"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background",
+                  "mode": "basic"
+                }
+              },
+              {
+                "id": "custom.align",
+                "value": "center"
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "OK": {
+                        "color": "green",
+                        "index": 0
+                      },
+                      "AANPASSEN": {
+                        "color": "red",
+                        "index": 1
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "md",
+        "footer": {
+          "show": false,
+          "reducer": [
+            "sum"
+          ],
+          "fields": ""
+        }
+      }
+    },
+    {
+      "id": 9,
+      "type": "table",
+      "title": "Onderhoudsmeldingen",
+      "description": "Automatisch uit de database: signalen buiten hun grenswaarden (tabel signal), stijgende alarmtellers en actieve IO-Link-events. Grenzen aanpassen = alleen de tabel signal wijzigen.",
+      "gridPos": {
+        "x": 13,
+        "y": 9,
+        "w": 11,
+        "h": 7
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "timescale"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "timescale"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "WITH win AS (\n  SELECT v.signal_id, v.kind, v.key, v.device_name, v.signal_name, v.unit, v.rated_life_cycles,\n         v.warn_low, v.warn_high, v.alarm_low, v.alarm_high,\n         CASE v.kind WHEN 'analog' THEN avg(m.avg) WHEN 'binary' THEN avg(m.avg)\n                     WHEN 'state'  THEN max(m.max) ELSE max(m.last) END AS val\n  FROM v_signal v\n  JOIN measurement_1m m ON m.signal_id = v.signal_id\n  WHERE v.is_current\n    AND m.time > now() - interval '15 minutes'\n    AND coalesce(v.warn_low, v.warn_high, v.alarm_low, v.alarm_high) IS NOT NULL\n  GROUP BY v.signal_id, v.kind, v.key, v.device_name, v.signal_name, v.unit, v.rated_life_cycles,\n           v.warn_low, v.warn_high, v.alarm_low, v.alarm_high\n),\nlim AS (\n  SELECT *,\n         CASE WHEN val >= alarm_high OR val <= alarm_low THEN 'Alarm'\n              WHEN val >= warn_high  OR val <= warn_low  THEN 'Waarschuwing' END AS level\n  FROM win\n),\nm AS (\n  SELECT level AS prio,\n         device_name || ': ' || lower(signal_name) || ' '\n         || CASE WHEN abs(val) >= 100000 THEN to_char(val / 1e6, 'FM999990.0') || ' mln'\n                 ELSE to_char(val, 'FM999990.0') || coalesce(' ' || unit, '') END\n         || CASE WHEN key = 'cycle_count' AND rated_life_cycles > 0\n                 THEN ' (' || round((100 * val / rated_life_cycles)::numeric) || '% van levensduur)' ELSE '' END AS melding\n  FROM lim WHERE level IS NOT NULL\n  UNION ALL\n  SELECT 'Controleren',\n         v.device_name || ': ' || (max(x.last) - min(x.last))::int || 'x ' || lower(v.signal_name) || ' in 24 uur'\n  FROM v_signal v\n  JOIN measurement_1m x ON x.signal_id = v.signal_id\n  WHERE v.is_current AND v.notify_on_increase AND x.time > now() - interval '24 hours'\n  GROUP BY v.signal_id, v.device_name, v.signal_name\n  HAVING max(x.last) > min(x.last)\n  UNION ALL\n  SELECT CASE e.event_type WHEN 'error' THEN 'Alarm' WHEN 'warning' THEN 'Waarschuwing' ELSE 'Info' END,\n         d.name || ': ' || coalesce(c.description, 'IO-Link event') || ' (' || coalesce(c.code_hex, '0x' || upper(to_hex(e.code))) || ')'\n  FROM device_event e\n  JOIN device d ON d.id = e.device_id\n  LEFT JOIN event_code c ON c.code = e.code\n  WHERE e.end_time IS NULL\n)\nSELECT \"Actie\", \"Melding\" FROM (\n  SELECT prio AS \"Actie\", melding AS \"Melding\" FROM m\n  UNION ALL\n  SELECT 'OK', 'Geen onderhoudsmeldingen' WHERE NOT EXISTS (SELECT 1 FROM m)\n) z\nORDER BY CASE \"Actie\" WHEN 'Alarm' THEN 1 WHEN 'Waarschuwing' THEN 2 WHEN 'Controleren' THEN 3 WHEN 'Info' THEN 4 ELSE 5 END"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "left",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "inspect": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Actie"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 125
+              },
+              {
+                "id": "custom.align",
+                "value": "center"
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background",
+                  "mode": "basic"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "OK": {
+                        "color": "green",
+                        "index": 0
+                      },
+                      "Info": {
+                        "color": "blue",
+                        "index": 1
+                      },
+                      "Controleren": {
+                        "color": "orange",
+                        "index": 2
+                      },
+                      "Waarschuwing": {
+                        "color": "orange",
+                        "index": 3
+                      },
+                      "Alarm": {
+                        "color": "red",
+                        "index": 4
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "md",
+        "footer": {
+          "show": false,
+          "reducer": [
+            "sum"
+          ],
+          "fields": ""
+        }
+      }
+    },
+    {
+      "id": 10,
+      "type": "state-timeline",
+      "title": "Status afgelopen uren",
+      "description": "",
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 24,
+        "h": 4
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "timescale"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "timescale"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT time AS \"time\", state AS \"Status\" FROM (\n  SELECT greatest(time, $__timeFrom()::timestamptz) AS time, state\n  FROM machine_state\n  WHERE time <= $__timeTo()\n    AND time >= coalesce((SELECT max(time) FROM machine_state WHERE time <= $__timeFrom()), '-infinity')\n  UNION ALL\n  SELECT least(now(), $__timeTo()::timestamptz),\n         (SELECT state FROM machine_state WHERE time <= $__timeTo() ORDER BY time DESC LIMIT 1)\n) s\nORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "PRODUCTIE": {
+                  "color": "green",
+                  "index": 0,
+                  "text": "PRODUCTIE"
+                },
+                "STORING": {
+                  "color": "red",
+                  "index": 1,
+                  "text": "STORING"
+                },
+                "STILSTAND": {
+                  "color": "orange",
+                  "index": 2,
+                  "text": "STILSTAND"
+                },
+                "KALIBRATIE": {
+                  "color": "blue",
+                  "index": 3,
+                  "text": "KALIBRATIE"
+                },
+                "OMSTELLEN": {
+                  "color": "purple",
+                  "index": 4,
+                  "text": "OMSTELLEN"
+                },
+                "UIT": {
+                  "color": "#6e6e6e",
+                  "index": 5,
+                  "text": "UIT"
+                }
+              }
+            }
+          ],
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "custom": {
+            "fillOpacity": 85,
+            "lineWidth": 0
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "mergeValues": true,
+        "showValue": "auto",
+        "alignValue": "left",
+        "rowHeight": 0.85,
+        "legend": {
+          "showLegend": false
+        },
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        }
+      }
+    }
+  ]
+}

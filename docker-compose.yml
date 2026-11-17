@@ -1,0 +1,67 @@
+# Kerckhaert hoefijzerlijn – dashboard prototype
+# Starten:  docker compose up -d      ->  http://localhost:3000
+# Opnieuw beginnen (alle data wissen):  docker compose down -v
+
+services:
+  timescaledb:
+    image: timescale/timescaledb:latest-pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: lijn
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-lijn_admin}
+      GRAFANA_DB_PASSWORD: ${GRAFANA_DB_PASSWORD:-grafana_lezen}
+      TZ: Europe/Amsterdam
+    volumes:
+      - db-data:/var/lib/postgresql/data
+      # losse bestanden mounten, zodat de eigen init-scripts van de TimescaleDB-image blijven staan
+      - ./db/init/01_schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+      - ./db/init/02_timescale.sql:/docker-entrypoint-initdb.d/02_timescale.sql:ro
+      - ./db/init/03_seed.sql:/docker-entrypoint-initdb.d/03_seed.sql:ro
+      - ./db/init/04_grafana_user.sh:/docker-entrypoint-initdb.d/04_grafana_user.sh:ro
+    ports:
+      - "5432:5432"   # optioneel: voor pgAdmin / DBeaver
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h localhost -U postgres -d lijn"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  simulator:
+    # Vervangt voorlopig de echte koppelingen (IO-Link master + PLC). Later uitzetten.
+    build: ./simulator
+    restart: unless-stopped
+    depends_on:
+      timescaledb:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:-lijn_admin}@timescaledb:5432/lijn
+      HISTORY_DAYS: "14"            # dagen historie bij eerste start
+      LIVE_IGNORE_SCHEDULE: "1"     # 1 = live altijd produceren (ook 's nachts/weekend) voor demo's
+      DEMO_EVENT_FACTOR: "4"        # live: x keer zoveel storingen/wissels als normaal; 1 = realistisch
+
+  grafana:
+    image: grafana/grafana:12.0.0
+    restart: unless-stopped
+    depends_on:
+      timescaledb:
+        condition: service_healthy
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      # Exor-paneel mag zonder inloggen meekijken (alleen lezen)
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/01_operator.json
+      GRAFANA_DB_PASSWORD: ${GRAFANA_DB_PASSWORD:-grafana_lezen}
+      TZ: Europe/Amsterdam
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "3000:3000"
+
+volumes:
+  db-data:
+  grafana-data:
