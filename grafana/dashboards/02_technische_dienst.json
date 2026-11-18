@@ -1310,7 +1310,7 @@
           "editorMode": "code",
           "format": "time_series",
           "rawQuery": true,
-          "rawSql": "SELECT $__timeGroupAlias(m.time, $__interval), v.device_label AS metric, max(m.max) AS value\nFROM measurement_1m m JOIN v_signal v ON v.signal_id = m.signal_id\nWHERE v.key = 'motor_temp_c' AND $__timeFilter(m.time)\nGROUP BY 1, 2\n\nUNION ALL\nSELECT floor(extract(epoch FROM x.t)) AS time, l.metric, l.value\nFROM (SELECT DISTINCT 'Waarschuwingsgrens' AS metric, warn_high AS value FROM v_signal\n      WHERE key = 'motor_temp_c' AND is_current AND warn_high IS NOT NULL\n      UNION\n      SELECT DISTINCT 'Alarmgrens', alarm_high FROM v_signal\n      WHERE key = 'motor_temp_c' AND is_current AND alarm_high IS NOT NULL) l\nCROSS JOIN (VALUES ($__timeFrom()::timestamptz), ($__timeTo()::timestamptz)) AS x(t)\nORDER BY 1"
+          "rawSql": "SELECT $__timeGroupAlias(m.time, $__interval), v.device_label AS metric, max(m.max) AS value\nFROM measurement_1m m JOIN v_signal v ON v.signal_id = m.signal_id\nWHERE v.key = 'motor_temp_c' AND $__timeFilter(m.time)\nGROUP BY 1, 2\n\nUNION ALL\nSELECT x.t AS time, l.metric, l.value\nFROM (SELECT DISTINCT 'Waarschuwingsgrens' AS metric, warn_high AS value FROM v_signal\n      WHERE key = 'motor_temp_c' AND is_current AND warn_high IS NOT NULL\n      UNION\n      SELECT DISTINCT 'Alarmgrens', alarm_high FROM v_signal\n      WHERE key = 'motor_temp_c' AND is_current AND alarm_high IS NOT NULL) l\nCROSS JOIN (VALUES ($__timeFrom()::timestamptz), ($__timeTo()::timestamptz)) AS x(t)\nORDER BY 1"
         }
       ],
       "fieldConfig": {
@@ -1537,7 +1537,7 @@
           "editorMode": "code",
           "format": "time_series",
           "rawQuery": true,
-          "rawSql": "SELECT $__timeGroupAlias(m.time, $__interval), v.device_label AS metric,\n       sum(m.avg * m.samples) / nullif(sum(m.samples), 0) AS value\nFROM measurement_1m m JOIN v_signal v ON v.signal_id = m.signal_id\nWHERE v.key = 'reflectivity_pct' AND $__timeFilter(m.time)\nGROUP BY 1, 2\n\nUNION ALL\nSELECT floor(extract(epoch FROM x.t)) AS time, l.metric, l.value\nFROM (SELECT DISTINCT 'Waarschuwingsgrens' AS metric, warn_low AS value FROM v_signal\n      WHERE key = 'reflectivity_pct' AND is_current AND warn_low IS NOT NULL\n      UNION\n      SELECT DISTINCT 'Alarmgrens', alarm_low FROM v_signal\n      WHERE key = 'reflectivity_pct' AND is_current AND alarm_low IS NOT NULL) l\nCROSS JOIN (VALUES ($__timeFrom()::timestamptz), ($__timeTo()::timestamptz)) AS x(t)\nORDER BY 1"
+          "rawSql": "SELECT $__timeGroupAlias(m.time, $__interval), v.device_label AS metric,\n       sum(m.avg * m.samples) / nullif(sum(m.samples), 0) AS value\nFROM measurement_1m m JOIN v_signal v ON v.signal_id = m.signal_id\nWHERE v.key = 'reflectivity_pct' AND $__timeFilter(m.time)\nGROUP BY 1, 2\n\nUNION ALL\nSELECT x.t AS time, l.metric, l.value\nFROM (SELECT DISTINCT 'Waarschuwingsgrens' AS metric, warn_low AS value FROM v_signal\n      WHERE key = 'reflectivity_pct' AND is_current AND warn_low IS NOT NULL\n      UNION\n      SELECT DISTINCT 'Alarmgrens', alarm_low FROM v_signal\n      WHERE key = 'reflectivity_pct' AND is_current AND alarm_low IS NOT NULL) l\nCROSS JOIN (VALUES ($__timeFrom()::timestamptz), ($__timeTo()::timestamptz)) AS x(t)\nORDER BY 1"
         }
       ],
       "fieldConfig": {
