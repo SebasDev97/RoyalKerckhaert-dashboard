@@ -12,7 +12,7 @@
   "editable": true,
   "graphTooltip": 1,
   "schemaVersion": 39,
-  "version": 1,
+  "version": 2,
   "refresh": "1m",
   "time": {
     "from": "now-24h",
@@ -1425,13 +1425,152 @@
       "interval": "1h"
     },
     {
+      "id": 23,
+      "type": "timeseries",
+      "title": "Uitval per interval",
+      "description": "Aantal stuks dat geen goed hoefijzer is geworden per interval (staven, minimaal 1 uur) en het aandeel uitval van het totaal (lijn, rechteras).",
+      "gridPos": {
+        "x": 12,
+        "y": 18,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${ds}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "${ds}"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT bucket AS time, u.value AS \"Uitval\",\n       100 * u.value / nullif(coalesce(g.value, 0) + u.value, 0) AS \"Uitval %\"\nFROM fn_kpi_series('kpi_uitval_count', $__timeFrom(), $__timeTo(), make_interval(secs => greatest($__interval_ms, 60000) / 1000.0)) u\nFULL JOIN fn_kpi_series('kpi_goed_count', $__timeFrom(), $__timeTo(), make_interval(secs => greatest($__interval_ms, 60000) / 1000.0)) g USING (bucket)\nORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "bars",
+            "lineWidth": 1,
+            "fillOpacity": 80,
+            "pointSize": 5,
+            "showPoints": "never",
+            "spanNulls": false,
+            "lineInterpolation": "linear",
+            "barAlignment": -1,
+            "gradientMode": "none",
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            },
+            "axisLabel": ""
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "suffix: st",
+          "decimals": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Uitval"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "orange"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Uitval %"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "custom.drawStyle",
+                "value": "line"
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 2
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 0
+              },
+              {
+                "id": "custom.axisPlacement",
+                "value": "right"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "red"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "interval": "1h"
+    },
+    {
       "id": 21,
       "type": "timeseries",
       "title": "Stilstand per interval",
       "description": "Ongepland = storing en stilstand. Gepland = omstellen en kalibratie. Telt alleen als Gepland_Productie actief is.",
       "gridPos": {
         "x": 12,
-        "y": 18,
+        "y": 26,
         "w": 12,
         "h": 8
       },
@@ -1539,11 +1678,11 @@
       "id": 22,
       "type": "timeseries",
       "title": "OEE per interval",
-      "description": "OEE en deelfactoren per interval (minimaal 1 uur). 'Prestatie onbegrensd' boven 100 % wijst op een verkeerde cyclustijd of telling.",
+      "description": "OEE per interval (minimaal 1 uur). Rood < 60 %, oranje 60–85 %, groen ≥ 85 %. Beschikbaarheid, prestatie en kwaliteit staan in de gauges hierboven.",
       "gridPos": {
         "x": 0,
         "y": 26,
-        "w": 24,
+        "w": 12,
         "h": 8
       },
       "datasource": {
@@ -1560,151 +1699,71 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "WITH iv AS (SELECT make_interval(secs => greatest($__interval_ms / 1000.0, 3600)) AS iv)\nSELECT b AS time,\n       100 * o.oee             AS \"OEE\",\n       100 * o.beschikbaarheid AS \"Beschikbaarheid\",\n       100 * o.prestatie       AS \"Prestatie\",\n       100 * o.kwaliteit       AS \"Kwaliteit\",\n       100 * o.prestatie_ruw   AS \"Prestatie onbegrensd\"\nFROM iv,\n     generate_series(time_bucket(iv.iv, $__timeFrom()::timestamptz, 'Europe/Amsterdam'),\n                     least($__timeTo()::timestamptz, now()), iv.iv) AS b\nCROSS JOIN LATERAL fn_kpi_oee(greatest(b, $__timeFrom()::timestamptz), least(b + iv.iv, now())) o\nWHERE b < now()\nORDER BY 1"
+          "rawSql": "WITH iv AS (SELECT make_interval(secs => greatest($__interval_ms / 1000.0, 3600)) AS iv)\nSELECT b AS time, 100 * o.oee AS \"OEE\"\nFROM iv,\n     generate_series(time_bucket(iv.iv, $__timeFrom()::timestamptz, 'Europe/Amsterdam'),\n                     least($__timeTo()::timestamptz, now()), iv.iv) AS b\nCROSS JOIN LATERAL fn_kpi_oee(greatest(b, $__timeFrom()::timestamptz), least(b + iv.iv, now())) o\nWHERE b < now()\nORDER BY 1"
         }
       ],
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "palette-classic"
+            "mode": "thresholds"
           },
           "custom": {
-            "drawStyle": "line",
-            "lineWidth": 2,
-            "fillOpacity": 10,
+            "drawStyle": "bars",
+            "lineWidth": 1,
+            "fillOpacity": 80,
             "pointSize": 5,
             "showPoints": "never",
             "spanNulls": false,
             "lineInterpolation": "linear",
-            "barAlignment": 0,
-            "gradientMode": "none",
+            "barAlignment": -1,
+            "gradientMode": "scheme",
             "stacking": {
               "mode": "none",
               "group": "A"
             },
             "thresholdsStyle": {
-              "mode": "off"
+              "mode": "dashed"
             },
-            "axisLabel": "",
-            "axisSoftMax": 100
+            "axisLabel": ""
           },
           "thresholds": {
             "mode": "absolute",
             "steps": [
               {
-                "color": "green",
+                "color": "red",
                 "value": null
+              },
+              {
+                "color": "orange",
+                "value": 60
+              },
+              {
+                "color": "green",
+                "value": 85
               }
             ]
           },
           "unit": "percent",
-          "decimals": 1
+          "decimals": 1,
+          "min": 0,
+          "max": 100
         },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "OEE"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "purple"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Beschikbaarheid"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "blue"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Prestatie"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "green"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Kwaliteit"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "yellow"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Prestatie onbegrensd"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "red"
-                }
-              },
-              {
-                "id": "custom.lineStyle",
-                "value": {
-                  "fill": "dash",
-                  "dash": [
-                    6,
-                    6
-                  ]
-                }
-              },
-              {
-                "id": "custom.lineWidth",
-                "value": 1
-              }
-            ]
-          }
-        ]
+        "overrides": []
       },
       "options": {
         "legend": {
-          "showLegend": true,
+          "showLegend": false,
           "displayMode": "list",
           "placement": "bottom",
           "calcs": []
         },
         "tooltip": {
-          "mode": "multi",
+          "mode": "single",
           "sort": "none"
         }
       },
-      "maxDataPoints": 100
+      "maxDataPoints": 100,
+      "interval": "1h"
     }
   ]
 }

@@ -378,6 +378,7 @@ def test_panels(e, t0, t1):
 
     series_sum(P, "Stuks per uur", "Goed", sum(e.inc["kpi_goed_count"]))       # interval 1 uur: stuks/uur × 1 uur
     series_sum(P, "Stuks per uur", "Uitval", sum(e.inc["kpi_uitval_count"]))
+    series_sum(P, "Uitval per interval", "Uitval", sum(e.inc["kpi_uitval_count"]))
     series_sum(P, "Stilstand per interval", "Ongepland", sum(e.inc["kpi_stil_ongepland_s"]) / 60)
     series_sum(P, "Stilstand per interval", "Gepland", sum(e.inc["kpi_stil_gepland_s"]) / 60)
     rows, _ = run(P, "OEE per interval")

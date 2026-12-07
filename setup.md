@@ -1,4 +1,4 @@
-# Installatiehandleiding lijndashboard (Windows)
+# Installatiehandleiding lijndashboard
 
 Deze handleiding is voor iedereen die het dashboard op een **Windows-computer** wil installeren,
 zonder technische kennis. Volg de stappen van boven naar beneden. Je typt maar een paar korte

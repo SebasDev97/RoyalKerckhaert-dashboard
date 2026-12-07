@@ -107,7 +107,7 @@ er ook dan niets verloren gaat. Resolutie: één minuut.
 | Uitvalpercentage | uitval / (goed + uitval) | Productie |
 | **Beschikbaarheid** | draaitijd / geplande productietijd | Productie |
 | **Prestatie** | ideale tijd / draaitijd, met ideale tijd = Σ per run (goed + uitval) × `product.nominal_cycle_s`; begrensd op 100 % | Productie |
-| Prestatie onbegrensd | idem zonder grens; boven 100 % klopt de cyclustijd of de telling niet | Productie (rood) |
+| Prestatie onbegrensd | idem zonder grens; boven 100 % klopt de cyclustijd of de telling niet | Productie (paneel Controle) |
 | **Kwaliteit** | goed / (goed + uitval) | Productie |
 | **OEE** | beschikbaarheid × prestatie × kwaliteit | Productie |
 | Controle | Σ goed × `nominal_cycle_s` / geplande tijd; gelijk aan de OEE bij één product (bij meerdere producten in de periode een kleine afwijking) | Productie |
