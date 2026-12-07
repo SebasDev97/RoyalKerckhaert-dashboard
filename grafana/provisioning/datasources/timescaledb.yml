@@ -16,3 +16,21 @@ datasources:
       timeInterval: 1s
     secureJsonData:
       password: $GRAFANA_DB_PASSWORD
+  # Testdatabase voor test/kpi_test.py (scenario met bekende uitkomsten). Kies in de dashboards
+  # Productie en Onderhoud bovenin "Database = TimescaleDB (test)" om het scenario te bekijken.
+  - name: TimescaleDB (test)
+    uid: timescale-test
+    type: grafana-postgresql-datasource
+    access: proxy
+    url: timescaledb:5432
+    user: grafana_reader
+    isDefault: false
+    jsonData:
+      database: lijn_test
+      sslmode: disable
+      postgresVersion: 1600
+      timescaledb: true
+      maxOpenConns: 5
+      timeInterval: 1s
+    secureJsonData:
+      password: $GRAFANA_DB_PASSWORD

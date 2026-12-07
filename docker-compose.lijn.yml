@@ -1,0 +1,62 @@
+# Lijnmodus: Node-RED leest de PLC via OPC UA en vult de database, in plaats van de simulator.
+# Zie KOPPELING.md.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.lijn.yml up -d --build
+#   ... --profile emulator up -d --build      # met de PLC-emulator in plaats van de echte PLC
+#
+# Eigen projectnaam: eigen containers en een eigen, lege database. De demo (simulator) blijft
+# onaangeroerd, en de twee kunnen nooit in dezelfde database schrijven. Ze gebruiken wel dezelfde
+# poorten: stop de demo eerst (docker compose down, zonder -v houdt de demodata).
+# Op de lijnserver: zet COMPOSE_FILE=docker-compose.yml:docker-compose.lijn.yml in .env, dan is
+# een gewone "docker compose up -d" de lijnmodus.
+name: kerckhaert-lijn
+
+services:
+  simulator:
+    profiles: ["simulator"]          # nooit starten in de lijnmodus
+
+  nodered:
+    build: ./nodered
+    restart: unless-stopped
+    depends_on:
+      timescaledb:
+        condition: service_healthy
+    environment:
+      TZ: Europe/Amsterdam
+      FLOWS: /flows/flows.json                      # de image geeft dit mee bij de start (gaat vóór settings.js)
+      # PLC (CODESYS OPC UA-server). Zonder instelling: de emulator (--profile emulator).
+      OPCUA_ENDPOINT: ${OPCUA_ENDPOINT:-opc.tcp://plc-emulator:4840}
+      OPCUA_SECURITY_MODE: ${OPCUA_SECURITY_MODE:-None}
+      OPCUA_SECURITY_POLICY: ${OPCUA_SECURITY_POLICY:-None}
+      OPCUA_USER: ${OPCUA_USER:-}
+      OPCUA_PASSWORD: ${OPCUA_PASSWORD:-}
+      # database: schrijfgebruiker uit 07_koppeling_user.sh
+      DB_HOST: timescaledb
+      DB_PORT: "5432"
+      DB_NAME: lijn
+      DB_USER: koppeling
+      DB_PASSWORD: ${KOPPELING_DB_PASSWORD:-koppeling_schrijven}
+      # editor op http://<server>:1880, gebruiker admin
+      NODERED_ADMIN_PASSWORD: ${NODERED_ADMIN_PASSWORD:-admin}
+      NODERED_CREDENTIAL_SECRET: ${NODERED_CREDENTIAL_SECRET:-kerckhaert-koppeling}
+    volumes:
+      - nodered-data:/data                          # PKI-certificaten en interne Node-RED-bestanden
+      - ./nodered/settings.js:/data/settings.js:ro
+      - ./nodered/flows:/flows                      # flows.json in de repo; Deploy schrijft hierheen
+    ports:
+      - "1880:1880"
+
+  plc-emulator:
+    # Alleen om te testen zonder echte PLC: OPC UA-server met dezelfde variabelen.
+    build: ./plc-emulator
+    profiles: ["emulator"]
+    restart: unless-stopped
+    environment:
+      EMULATOR_AUTO: "1"
+      # alleen gebruikt door test/koppeling_test.py
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:-lijn_admin}@timescaledb:5432/lijn
+    ports:
+      - "4840:4840"                                 # optioneel: meekijken met UaExpert
+
+volumes:
+  nodered-data:

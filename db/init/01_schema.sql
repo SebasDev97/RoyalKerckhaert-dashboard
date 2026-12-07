@@ -27,7 +27,7 @@
         parent_id          integer REFERENCES device(id),   -- bijv. ventiel -> EB80-ventieleiland
         tag                text NOT NULL,                   -- functionele naam, bijv. 'EB80-V2'
         name               text NOT NULL,                   -- omschrijving voor dashboards
-        device_class       text NOT NULL CHECK (device_class IN ('iolink_master', 'iolink_device', 'valve', 'drive', 'plc')),
+        device_class       text NOT NULL CHECK (device_class IN ('iolink_master', 'iolink_device', 'valve', 'drive', 'plc', 'tool')),
         vendor             text,
         model              text,                            -- artikel/typenummer
         serial_number      text,
@@ -36,7 +36,7 @@
         iodd_version       text,                            -- alleen IO-Link-apparaten
         iol_vendor_id      integer,                         -- IO-Link Vendor ID
         iol_device_id      integer,                         -- IO-Link Device ID
-        rated_life_cycles  bigint,                          -- opgegeven levensduur (bijv. ventielen)
+        rated_life_cycles  bigint,                          -- opgegeven levensduur (ventielen: schakelcycli, gereedschap: persslagen)
         installed_at       timestamptz NOT NULL,
         removed_at         timestamptz,                     -- NULL = nu geïnstalleerd
         removal_reason     text,

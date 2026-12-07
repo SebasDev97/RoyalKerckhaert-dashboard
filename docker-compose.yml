@@ -1,6 +1,7 @@
 # Kerckhaert hoefijzerlijn – dashboard prototype
 # Starten:  docker compose up -d      ->  http://localhost:3000
 # Opnieuw beginnen (alle data wissen):  docker compose down -v
+# Echte lijn (Node-RED + PLC i.p.v. simulator): zie docker-compose.lijn.yml en KOPPELING.md
 
 services:
   timescaledb:
@@ -11,6 +12,7 @@ services:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-lijn_admin}
       GRAFANA_DB_PASSWORD: ${GRAFANA_DB_PASSWORD:-grafana_lezen}
+      KOPPELING_DB_PASSWORD: ${KOPPELING_DB_PASSWORD:-koppeling_schrijven}
       TZ: Europe/Amsterdam
     volumes:
       - db-data:/var/lib/postgresql/data
@@ -19,6 +21,9 @@ services:
       - ./db/init/02_timescale.sql:/docker-entrypoint-initdb.d/02_timescale.sql:ro
       - ./db/init/03_seed.sql:/docker-entrypoint-initdb.d/03_seed.sql:ro
       - ./db/init/04_grafana_user.sh:/docker-entrypoint-initdb.d/04_grafana_user.sh:ro
+      - ./db/init/05_kpi.sql:/docker-entrypoint-initdb.d/05_kpi.sql:ro
+      - ./db/init/06_koppeling.sql:/docker-entrypoint-initdb.d/06_koppeling.sql:ro
+      - ./db/init/07_koppeling_user.sh:/docker-entrypoint-initdb.d/07_koppeling_user.sh:ro
     ports:
       - "5432:5432"   # optioneel: voor pgAdmin / DBeaver
     healthcheck:

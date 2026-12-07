@@ -125,3 +125,45 @@ INSERT INTO calibration_reference (product, param, value, tolerance) VALUES
     ('VOOR-2',   'toevoer_pos', 436.0, 0.50), ('VOOR-2',   'odp', 12.40, 0.10), ('VOOR-2',   'uitlijning_x', 0.00, 0.15), ('VOOR-2',   'uitlijning_y', 0.00, 0.15), ('VOOR-2',   'ogd_schakelpunt', 121.0, 1.5),
     ('ACHTER-0', 'toevoer_pos', 418.0, 0.50), ('ACHTER-0', 'odp', 10.40, 0.10), ('ACHTER-0', 'uitlijning_x', 0.00, 0.15), ('ACHTER-0', 'uitlijning_y', 0.00, 0.15), ('ACHTER-0', 'ogd_schakelpunt', 120.0, 1.5),
     ('ACHTER-2', 'toevoer_pos', 442.0, 0.50), ('ACHTER-2', 'odp', 10.40, 0.10), ('ACHTER-2', 'uitlijning_x', 0.00, 0.15), ('ACHTER-2', 'uitlijning_y', 0.00, 0.15), ('ACHTER-2', 'ogd_schakelpunt', 120.0, 1.5);
+
+-- ---------------------------------------------------------------------
+-- KPI's: tellers en timers uit de PLC (GVL_KPI, zie plc/ en KPI_SCHEMA.md)
+--   Alle tellers zijn cumulatief en persistent in de PLC; de dashboards rekenen
+--   met de toename (fn_kpi_increase), zodat resets en herstarts geen data kosten.
+--   NodeIds zijn PLACEHOLDERS: de echte namen volgen uit de Symbol Configuration.
+-- ---------------------------------------------------------------------
+INSERT INTO signal (device_id, key, name, unit, kind, source, address, read_interval_ms, description)
+SELECT d.id, s.key, s.name, s.unit, s.kind, 'opcua',
+       'ns=4;s=|var|HX.Application.GVL_KPI.' || s.var, 1000, s.descr
+FROM device d
+CROSS JOIN (VALUES
+    ('kpi_goed_count',                'Goede stuks',                  NULL, 'counter', 'udGoed',                'Productsensor uitvoer (alleen goede stuks), R_TRIG'),
+    ('kpi_uitval_count',              'Uitval',                       NULL, 'counter', 'udUitval',              'Afkeursensor uitvalgoot of HMI-knop, R_TRIG'),
+    ('kpi_slag_automaat_count',       'Automaatslagen pers',          NULL, 'counter', 'udSlagAutomaat',        'Persslag met materiaal in de matrijs (bemonsterd op de flank van Pers_Slag)'),
+    ('kpi_slag_leeg_count',           'Lege slagen pers',             NULL, 'counter', 'udSlagLeeg',            'Persslag zonder materiaal in de matrijs'),
+    ('kpi_cilinder_slagen_count',     'Cilinderslagen',               NULL, 'counter', 'udCilinderSlagen',      'Volledige cyclus uit -> in (eindstandsensoren)'),
+    ('kpi_ventiel_schakelingen_count','Ventielbewegingen',            NULL, 'counter', 'udVentielSchakelingen', 'R_TRIG op de uitgang DO_Ventiel'),
+    ('kpi_gepland_s',                 'Geplande productietijd',       's',  'counter', 'udGeplandS',            'Seconden met Gepland_Productie = TRUE'),
+    ('kpi_draai_s',                   'Draaitijd',                    's',  'counter', 'udDraaiS',              'Seconden gepland én in productie (kalibratie telt niet mee)'),
+    ('kpi_stil_gepland_s',            'Geplande stilstand',           's',  'counter', 'udStilGeplandS',        'Seconden gepland en stil door omstellen, kalibratie of onderhoud'),
+    ('kpi_stil_ongepland_s',          'Ongeplande stilstand',         's',  'counter', 'udStilOngeplandS',      'Seconden gepland en stil door storing of stilstand'),
+    ('kpi_actief_s',                  'Draaitijd hoofdmotor',         's',  'counter', 'udActiefS',             'Seconden met Machine_Active = TRUE (hoofdmotor/hydrauliek aan)'),
+    ('kpi_gepland',                   'Geplande productie',           NULL, 'binary',  'xGeplandProductie',     'avg = aandeel van de minuut met Gepland_Productie')
+) AS s(key, name, unit, kind, var, descr)
+WHERE d.tag = 'PLC' AND d.removed_at IS NULL;
+
+-- Gereedschap. rated_life_cycles = max. toegestane persslagen: VOORBEELDWAARDEN, nog niet bekend.
+-- NULL = onbekend (dashboard toont dan geen levensduur en er gaat geen alert af).
+-- Een wissel registreer je met fn_replace_device(); de koppeling doet dat zodra wissel_count stijgt.
+INSERT INTO device (tag, name, device_class, serial_number, rated_life_cycles, installed_at) VALUES
+    ('MATRIJS-BOVEN', 'Bovenmatrijs pers', 'tool', 'SN-MB-0001', 750000, '2026-01-12 08:00+01'),
+    ('MATRIJS-ONDER', 'Ondermatrijs pers', 'tool', 'SN-MO-0001', 750000, '2026-01-12 08:00+01'),
+    ('STEMPEL',       'Ponsstempel',       'tool', 'SN-ST-0001', 320000, '2026-01-12 08:00+01');
+
+INSERT INTO signal (device_id, key, name, unit, kind, source, address, read_interval_ms, description)
+SELECT d.id, 'wissel_count', 'Gereedschapswissels', NULL, 'counter', 'opcua',
+       'ns=4;s=|var|HX.Application.GVL_KPI.audGereedschapWissel[' || g.slot || ']', 1000,
+       'Telt de HMI-melding "gereedschap gewisseld" (slot ' || g.slot || ')'
+FROM device d
+JOIN (VALUES ('MATRIJS-BOVEN', 1), ('MATRIJS-ONDER', 2), ('STEMPEL', 3)) AS g(tag, slot) ON g.tag = d.tag
+WHERE d.removed_at IS NULL;

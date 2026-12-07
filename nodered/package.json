@@ -1,0 +1,10 @@
+{
+  "name": "kerckhaert-koppeling",
+  "description": "Node-RED-koppeling PLC (OPC UA) -> TimescaleDB. Extra modules bovenop de Node-RED-image.",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": {
+    "node-opcua-client": "2.191.0",
+    "node-red-contrib-postgresql": "0.16.2"
+  }
+}

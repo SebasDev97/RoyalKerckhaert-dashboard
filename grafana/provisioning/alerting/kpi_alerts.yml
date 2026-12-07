@@ -1,0 +1,164 @@
+# KPI-alerts (Grafana Alerting, als code). Zie KPI_SCHEMA.md.
+#
+# De drempels staan NIET hier maar in de database (tabel kpi_setting en device.rated_life_cycles):
+#   UPDATE kpi_setting SET value = 65 WHERE key = 'oee_alarm_pct';
+# Elke regel haalt de meting (A) en de drempel (B) op en vergelijkt ze met een Math-expressie (C).
+#
+# Contactpunt = PLACEHOLDER: vul de echte URL (of vervang het type door e-mail/Teams/Slack)
+# voordat dit op de lijn draait. Grafana herlaadt dit bestand alleen bij een herstart.
+apiVersion: 1
+
+contactPoints:
+  - orgId: 1
+    name: Kerckhaert TD (placeholder)
+    receivers:
+      - uid: kh-td-placeholder
+        type: webhook
+        settings:
+          url: http://TODO-contactpunt.invalid/grafana-alert   # TODO: echte bestemming invullen
+          httpMethod: POST
+        disableResolveMessage: false
+
+groups:
+  - orgId: 1
+    name: KPI
+    folder: Kerckhaert lijn
+    interval: 1m
+    rules:
+      # -----------------------------------------------------------------
+      - uid: kh-gereedschap-levensduur
+        title: Gereedschap bijna versleten
+        condition: C
+        for: 1m
+        noDataState: OK          # geen gereedschap met bekende levensduur
+        execErrState: Error
+        labels:
+          categorie: onderhoud
+        annotations:
+          summary: '{{ $labels.gereedschap }}: nog {{ humanize $values.A.Value }} % levensduur'
+          description: >-
+            Resterende levensduur onder kpi_setting.gereedschap_alarm_pct ({{ $values.B.Value }} %).
+            Plan een gereedschapswissel en meld die daarna via de HMI.
+        notification_settings:
+          receiver: Kerckhaert TD (placeholder)
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: timescale
+            model:
+              refId: A
+              editorMode: code
+              format: table
+              rawQuery: true
+              rawSql: |
+                SELECT tag AS gereedschap, rest_pct
+                FROM v_tool_life
+                WHERE rest_pct IS NOT NULL
+          - refId: B
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: timescale
+            model:
+              refId: B
+              editorMode: code
+              format: table
+              rawQuery: true
+              rawSql: SELECT value FROM kpi_setting WHERE key = 'gereedschap_alarm_pct'
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: math
+              expression: $A < $B
+
+      # -----------------------------------------------------------------
+      - uid: kh-oee-laag
+        title: OEE onder drempel
+        condition: C
+        for: 5m
+        noDataState: OK          # te weinig geplande productietijd in het venster
+        execErrState: Error
+        labels:
+          categorie: productie
+        annotations:
+          summary: 'OEE {{ humanize $values.A.Value }} % (drempel {{ $values.B.Value }} %)'
+          description: >-
+            OEE over de laatste kpi_setting.oee_venster_min minuten ligt onder kpi_setting.oee_alarm_pct.
+            Bekijk het dashboard Lijn – Productie welke deelfactor (beschikbaarheid, prestatie, kwaliteit) zakt.
+        notification_settings:
+          receiver: Kerckhaert TD (placeholder)
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: timescale
+            model:
+              refId: A
+              editorMode: code
+              format: table
+              rawQuery: true
+              rawSql: |
+                -- alleen beoordelen als er genoeg geplande tijd in het venster zit;
+                -- gepland maar niets geproduceerd telt als OEE 0
+                WITH s AS (SELECT (SELECT value FROM kpi_setting WHERE key = 'oee_venster_min')     AS venster,
+                                  (SELECT value FROM kpi_setting WHERE key = 'oee_min_gepland_min') AS min_gepland)
+                SELECT coalesce(100 * o.oee, 0) AS oee
+                FROM s, fn_kpi_oee(now() - make_interval(mins => s.venster::int), now()) o
+                WHERE o.gepland_s >= 60 * s.min_gepland
+          - refId: B
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: timescale
+            model:
+              refId: B
+              editorMode: code
+              format: table
+              rawQuery: true
+              rawSql: SELECT value FROM kpi_setting WHERE key = 'oee_alarm_pct'
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: math
+              expression: $A < $B
+
+      # -----------------------------------------------------------------
+      - uid: kh-stilstand-lang
+        title: Ongeplande stilstand te lang
+        condition: C
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels:
+          categorie: productie
+        annotations:
+          summary: 'Machine staat al {{ humanize $values.A.Value }} min ongepland stil'
+          description: >-
+            Aaneengesloten storing/stilstand tijdens geplande productie, langer dan
+            kpi_setting.stilstand_alarm_min ({{ $values.B.Value }} min).
+        notification_settings:
+          receiver: Kerckhaert TD (placeholder)
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: timescale
+            model:
+              refId: A
+              editorMode: code
+              format: table
+              rawQuery: true
+              rawSql: |
+                SELECT CASE WHEN gepland THEN minutes ELSE 0 END AS minuten
+                FROM fn_current_unplanned_stop()
+          - refId: B
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: timescale
+            model:
+              refId: B
+              editorMode: code
+              format: table
+              rawQuery: true
+              rawSql: SELECT value FROM kpi_setting WHERE key = 'stilstand_alarm_min'
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: math
+              expression: $A > $B

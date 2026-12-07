@@ -1,0 +1,383 @@
+[
+    {
+        "id": "a1b2c3d4e5f60001",
+        "type": "tab",
+        "label": "PLC → database",
+        "disabled": false,
+        "info": "Leest de PLC (Hitachi HX, CODESYS) via **OPC UA** en schrijft in TimescaleDB, in\ndezelfde tabellen als de simulator. Zie **KOPPELING.md** in de repo.\n\n**Wat staat waar**\n- Welke variabelen gelezen worden staat in de **database**, niet hier: meetwaarden in\n  `signal.address` (source = opcua), procesvariabelen in `plc_node`, codes in\n  `plc_status_code` en `alarm_def.plc_index`. Wordt elke 10 min opnieuw ingelezen.\n- Endpoint, beveiliging en wachtwoorden komen uit omgevingsvariabelen\n  (`OPCUA_ENDPOINT`, `OPCUA_SECURITY_MODE`, ...; zie docker-compose.lijn.yml).\n\n**Statussen onder de nodes**\n- *OPC UA lezen*: groen = verbonden; geel = sommige NodeIds niet leesbaar (zie debug-tab).\n- *Schrijfwachtrij*: rood = database niet bereikbaar; gegevens wachten en worden later geschreven.\n\nWijzigingen hier: **Deploy** schrijft naar `nodered/flows/flows.json` in de repo; commit dat bestand."
+    },
+    {
+        "id": "a1b2c3d4e5f60001",
+        "type": "comment",
+        "z": "a1b2c3d4e5f60001",
+        "name": "1. Configuratie uit de database (bij de start en elke 10 min)",
+        "info": "",
+        "x": 290,
+        "y": 40,
+        "wires": []
+    },
+    {
+        "id": "a1b2c3d4e5f60002",
+        "type": "inject",
+        "z": "a1b2c3d4e5f60001",
+        "name": "start + elke 10 min",
+        "props": [],
+        "repeat": "600",
+        "crontab": "",
+        "once": true,
+        "onceDelay": "2",
+        "topic": "",
+        "x": 170,
+        "y": 80,
+        "wires": [
+            [
+                "a1b2c3d4e5f60003"
+            ]
+        ]
+    },
+    {
+        "id": "a1b2c3d4e5f60003",
+        "type": "function",
+        "z": "a1b2c3d4e5f60001",
+        "name": "Configuratie opvragen",
+        "func": "// Configuratie opvragen: signalen, NodeIds, codes, producten, gereedschap en de laatste stand\n// (fn_koppeling_config in db/init/06_koppeling.sql). Gaat via de wachtrij, dus na alle\n// eerdere schrijfacties.\nreturn { topic: 'config', query: 'SELECT fn_koppeling_config() AS config', params: [] };\n",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 400,
+        "y": 80,
+        "wires": [
+            [
+                "a1b2c3d4e5f60014"
+            ]
+        ]
+    },
+    {
+        "id": "a1b2c3d4e5f6000a",
+        "type": "comment",
+        "z": "a1b2c3d4e5f60001",
+        "name": "2. PLC uitlezen (elke seconde) en verwerken",
+        "info": "",
+        "x": 230,
+        "y": 140,
+        "wires": []
+    },
+    {
+        "id": "a1b2c3d4e5f6000b",
+        "type": "inject",
+        "z": "a1b2c3d4e5f60001",
+        "name": "elke seconde",
+        "props": [],
+        "repeat": "1",
+        "crontab": "",
+        "once": true,
+        "onceDelay": "4",
+        "topic": "",
+        "x": 150,
+        "y": 260,
+        "wires": [
+            [
+                "a1b2c3d4e5f6000c"
+            ]
+        ]
+    },
+    {
+        "id": "a1b2c3d4e5f6000c",
+        "type": "function",
+        "z": "a1b2c3d4e5f60001",
+        "name": "OPC UA lezen",
+        "func": "// Leest elke seconde in één OPC UA-leesopdracht:\n//   * de meetwaarden uit de configuratie die aan de beurt zijn (signal.read_interval_ms)\n//   * alle procesvariabelen uit plc_node (status, product, alarmen, cyclusbuffer)\n// en stuurt ze door naar de verwerking. Ook zonder verbinding gaat er elke seconde een bericht\n// door (ok = false), zodat de minuutaggregatie de minuut kan afsluiten.\n// De verbinding wordt hier opgebouwd; bij een fout wordt hij gesloten en na 5 s opnieuw gemaakt.\nconst opcua = global.get('opcua');\nconst cfg = flow.get('config');\nconst t = Date.now();\nconst out = (extra) => ({ topic: 'plc', payload: Object.assign({ t, ok: false, signals: [], proc: {} }, extra) });\n\nfunction warnEvery(key, text, ms = 600000) {\n    const warned = context.get('warned') || {};\n    if (!warned[key] || t - warned[key] > ms) {\n        warned[key] = t;\n        context.set('warned', warned);\n        node.warn(text);\n    }\n}\n\nif (!cfg) {\n    node.status({ fill: 'grey', shape: 'ring', text: 'wacht op configuratie uit de database' });\n    return out();\n}\nconst endpoint = env.get('OPCUA_ENDPOINT');\nif (!endpoint) {\n    node.status({ fill: 'red', shape: 'ring', text: 'OPCUA_ENDPOINT niet ingesteld' });\n    return out();\n}\nconst busySince = context.get('busy') || 0;\nif (busySince && t - busySince < 30000) {\n    return out();                                   // vorige leesopdracht of verbindingspoging loopt nog\n}\nif (t < (context.get('retryAt') || 0)) {\n    return out();                                   // even wachten na een verbindingsfout\n}\n\nasync function dropConnection() {\n    const c = context.get('conn');\n    context.set('conn', null);\n    if (c && c.client) {\n        try {\n            await Promise.race([c.client.disconnect(), new Promise((r) => setTimeout(r, 3000))]);\n        } catch (e) { /* verbinding was al weg */ }\n    }\n}\n\nasync function getSession() {\n    const c = context.get('conn');\n    if (c && c.session && !c.closed) {\n        return c.session;\n    }\n    await dropConnection();\n    const mode = env.get('OPCUA_SECURITY_MODE') || 'None';\n    const policy = env.get('OPCUA_SECURITY_POLICY') || 'None';\n    const user = env.get('OPCUA_USER');\n    const options = {\n        applicationName: 'KerckhaertKoppeling',\n        endpointMustExist: false,\n        securityMode: opcua.MessageSecurityMode[mode],\n        securityPolicy: opcua.SecurityPolicy[policy],\n        connectionStrategy: { maxRetry: 0, initialDelay: 1000, maxDelay: 5000 },\n        keepSessionAlive: true,\n        requestedSessionTimeout: 60000,\n    };\n    if (options.securityMode === undefined || options.securityPolicy === undefined) {\n        throw new Error(`onbekende OPCUA_SECURITY_MODE/POLICY: ${mode}/${policy}`);\n    }\n    if (mode !== 'None') {\n        options.clientCertificateManager = global.get('opcuaCertificateManager')();\n    }\n    node.status({ fill: 'yellow', shape: 'ring', text: `verbinden met ${endpoint} ...` });\n    const client = opcua.OPCUAClient.create(options);\n    const conn = { client, session: null, closed: false };\n    context.set('conn', conn);\n    client.on('connection_lost', () => { conn.closed = true; });\n    client.on('close', () => { conn.closed = true; });\n    await client.connect(endpoint);\n    conn.session = await client.createSession(user\n        ? { type: opcua.UserTokenType.UserName, userName: user, password: env.get('OPCUA_PASSWORD') || '' }\n        : undefined);\n    conn.session.on('session_closed', () => { conn.closed = true; });\n    node.log(`Verbonden met ${endpoint} (${mode}/${policy}, ${user ? 'gebruiker ' + user : 'anoniem'})`);\n    return conn.session;\n}\n\n// waarde uit OPC UA naar gewone JS: arrays (ook typed arrays) als Array\nfunction plain(v) {\n    return ArrayBuffer.isView(v) ? Array.from(v) : v;\n}\n// meetwaarde als getal: BOOL -> 1/0, overige typen worden overgeslagen\nfunction num(v) {\n    if (typeof v === 'boolean') return v ? 1 : 0;\n    if (typeof v === 'number' && Number.isFinite(v)) return v;\n    return undefined;\n}\n\ncontext.set('busy', t);\ntry {\n    const session = await getSession();\n    const due = context.get('due') || {};\n    const sigs = cfg.signals.filter((s) => !(due[s.id] > t));\n    const proc = Object.entries(cfg.nodes);             // [key, NodeId]\n    const addrs = sigs.map((s) => s.address).concat(proc.map(([, a]) => a));\n    const dvs = await session.read(addrs.map((a) => ({ nodeId: a, attributeId: opcua.AttributeIds.Value })));\n\n    const bad = [];\n    const value = (i) => {\n        const dv = dvs[i];\n        if (!dv || !dv.statusCode || !dv.statusCode.isGood()) {\n            bad.push(`${addrs[i]} (${dv && dv.statusCode ? dv.statusCode.name : '?'})`);\n            return undefined;\n        }\n        return plain(dv.value && dv.value.value);\n    };\n\n    const signals = [];\n    sigs.forEach((s, i) => {\n        due[s.id] = t + s.interval_ms - 500;\n        const v = num(value(i));\n        if (v !== undefined) signals.push({ id: s.id, tag: s.tag, key: s.key, value: v });\n    });\n    const p = {};\n    proc.forEach(([key], j) => { p[key] = value(sigs.length + j); });\n\n    // product: moet bestaan in tabel product (foreign key in machine_state)\n    let product = typeof p.product === 'string' ? p.product.trim() : null;\n    if (product === '') product = null;\n    if (product && !cfg.products.includes(product)) {\n        warnEvery('product-' + product, `Onbekend product '${product}' uit de PLC: niet in tabel product, opgeslagen als leeg`);\n        product = null;\n    }\n    p.product = product;\n\n    context.set('due', due);\n    if (bad.length) {\n        warnEvery('bad-' + bad.join(), `${bad.length} OPC UA-variabele(n) niet leesbaar (NodeId fout of niet in Symbol Configuration): ${bad.join(', ')}`);\n    }\n    node.status({ fill: bad.length ? 'yellow' : 'green', shape: 'dot',\n                  text: `verbonden – ${signals.length} meetwaarden${bad.length ? ', ' + bad.length + ' fout' : ''}` });\n    return out({ ok: true, signals, proc: p });\n} catch (e) {\n    const text = (e && e.message) || String(e);\n    node.status({ fill: 'red', shape: 'ring', text: `geen verbinding: ${text.slice(0, 70)}` });\n    warnEvery('conn', `OPC UA ${endpoint}: ${text}`, 60000);\n    await dropConnection();\n    context.set('retryAt', Date.now() + 5000);\n    return out();\n} finally {\n    context.set('busy', 0);\n}\n",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "// na een deploy of herstart: geen oude verbinding of 'bezig'-vlag overnemen\ncontext.set('busy', 0);\ncontext.set('conn', null);\ncontext.set('retryAt', 0);\n",
+        "finalize": "// verbinding netjes sluiten bij een deploy of stop\nconst c = context.get('conn');\ncontext.set('conn', null);\nif (c && c.client) {\n    c.client.disconnect().catch(() => { /* al weg */ });\n}\n",
+        "libs": [],
+        "x": 340,
+        "y": 260,
+        "wires": [
+            [
+                "a1b2c3d4e5f6000d",
+                "a1b2c3d4e5f6000e",
+                "a1b2c3d4e5f6000f",
+                "a1b2c3d4e5f60010",
+                "a1b2c3d4e5f60011",
+                "a1b2c3d4e5f60012"
+            ]
+        ]
+    },
+    {
+        "id": "a1b2c3d4e5f6000d",
+        "type": "function",
+        "z": "a1b2c3d4e5f60001",
+        "name": "Meetwaarden per minuut",
+        "func": "// Minuutaggregatie, zoals de simulator: per signaal per minuut min/gem/max/laatste/aantal.\n// Betekenis per soort staat in 01_schema.sql (counter: last = stand, binary: avg = aandeel aan, ...).\n// Aan het begin van een nieuwe minuut gaat de vorige als één query naar de database.\nconst p = msg.payload;\nconst minute = Math.floor(p.t / 60000) * 60000;\nconst cur = context.get('minute');\nlet acc = context.get('acc') || {};\nlet result = null;\n\nif (cur !== undefined && cur !== minute) {\n    const ids = Object.keys(acc);\n    if (ids.length) {\n        const r4 = (x) => Math.round(x * 10000) / 10000;\n        const a = ids.map((id) => acc[id]);\n        result = {\n            topic: 'measurement_1m',\n            query: 'SELECT fn_koppeling_write_minute($1, $2, $3, $4, $5, $6, $7) AS rows',\n            params: [\n                new Date(cur).toISOString(),\n                ids.map(Number),\n                a.map((x) => r4(x[0])),\n                a.map((x) => r4(x[1] / x[4])),\n                a.map((x) => r4(x[2])),\n                a.map((x) => r4(x[3])),\n                a.map((x) => x[4]),\n            ],\n        };\n        node.status({ fill: 'green', shape: 'dot', text: `${ids.length} signalen om ${new Date(cur).toLocaleTimeString('nl-NL', { timeZone: 'Europe/Amsterdam' })}` });\n    }\n    acc = {};\n}\n\nfor (const s of p.signals) {\n    const v = s.value;\n    const a = acc[s.id];\n    if (!a) {\n        acc[s.id] = [v, v, v, v, 1];           // min, som, max, laatste, aantal\n    } else {\n        if (v < a[0]) a[0] = v;\n        a[1] += v;\n        if (v > a[2]) a[2] = v;\n        a[3] = v;\n        a[4] += 1;\n    }\n}\ncontext.set('minute', minute);\ncontext.set('acc', acc);\nreturn result;\n",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 590,
+        "y": 180,
+        "wires": [
+            [
+                "a1b2c3d4e5f60014"
+            ]
+        ]
+    },
+    {
+        "id": "a1b2c3d4e5f6000e",
+        "type": "function",
+        "z": "a1b2c3d4e5f60001",
+        "name": "Machinestatus",
+        "func": "// Machinestatus: één rij in machine_state bij elke wissel van status of product.\n// Code -> status via tabel plc_status_code. Na een herstart gaat het verder vanaf de\n// laatste rij in de database, zodat er geen dubbele rij ontstaat.\nconst p = msg.payload;\nif (!p.ok) return null;\nconst cfg = flow.get('config');\nconst code = p.proc.status;\nif (typeof code !== 'number') return null;\n\nconst state = cfg.status_codes[String(code)];\nif (!state) {\n    const warned = context.get('warned') || {};\n    if (!warned[code] || p.t - warned[code] > 600000) {\n        warned[code] = p.t;\n        context.set('warned', warned);\n        node.warn(`Onbekende statuscode ${code} in iStatus (zie tabel plc_status_code)`);\n    }\n    return null;\n}\nconst product = p.proc.product;                    // al gecontroleerd in 'OPC UA lezen'\n\nlet last = context.get('last');\nif (last === undefined) {\n    last = cfg.last_state ? { state: cfg.last_state.state, product: cfg.last_state.product } : null;\n}\nnode.status({ fill: state === 'PRODUCTIE' ? 'green' : state === 'STORING' ? 'red' : 'yellow',\n              shape: 'dot', text: `${state} ${product || ''}` });\nif (last && last.state === state && last.product === product) {\n    context.set('last', last);\n    return null;\n}\ncontext.set('last', { state, product });\nreturn {\n    topic: 'machine_state',\n    query: 'INSERT INTO machine_state (time, state, product) VALUES ($1, $2, $3)',\n    params: [new Date(p.t).toISOString(), state, product],\n};\n",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 560,
+        "y": 220,
+        "wires": [
+            [
+                "a1b2c3d4e5f60014"
+            ]
+        ]
+    },
+    {
+        "id": "a1b2c3d4e5f6000f",
+        "type": "function",
+        "z": "a1b2c3d4e5f60001",
+        "name": "Alarmen",
+        "func": "// Alarmen: axAlarm[i] = TRUE -> alarm met alarm_def.plc_index = i is actief.\n// Nieuw actief -> rij in alarm; niet meer actief -> end_time invullen.\n// OPC UA-arrays beginnen bij 0: element 0 is axAlarm[1].\n// Na een herstart wordt vergeleken met de open alarmen in de database.\nconst p = msg.payload;\nif (!p.ok || !Array.isArray(p.proc.alarm)) return null;\nconst cfg = flow.get('config');\n\nconst active = new Set();\np.proc.alarm.forEach((on, i) => {\n    if (!on) return;\n    const code = cfg.alarms[String(i + 1)];\n    if (code) {\n        active.add(code);\n    } else {\n        const warned = context.get('warned') || {};\n        if (!warned[i] || p.t - warned[i] > 600000) {\n            warned[i] = p.t;\n            context.set('warned', warned);\n            node.warn(`axAlarm[${i + 1}] is actief, maar geen alarm_def heeft plc_index ${i + 1}`);\n        }\n    }\n});\n\nconst prev = context.get('active') || cfg.open_alarms;\nconst opened = [...active].filter((c) => !prev.includes(c));\nconst closed = prev.filter((c) => !active.has(c));\ncontext.set('active', [...active]);\nnode.status({ fill: active.size ? 'red' : 'green', shape: 'dot',\n              text: active.size ? [...active].join(', ') : 'geen actieve alarmen' });\nif (!opened.length && !closed.length) return null;\n\nreturn {\n    topic: 'alarm',\n    query: `WITH gesloten AS (\n    UPDATE alarm SET end_time = $1::timestamptz\n    WHERE end_time IS NULL AND code = ANY($2::text[]) RETURNING id)\nINSERT INTO alarm (code, start_time) SELECT c, $1::timestamptz FROM unnest($3::text[]) AS c`,\n    params: [new Date(p.t).toISOString(), closed, opened],\n};\n",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 540,
+        "y": 260,
+        "wires": [
+            [
+                "a1b2c3d4e5f60014"
+            ]
+        ]
+    },
+    {
+        "id": "a1b2c3d4e5f60010",
+        "type": "function",
+        "z": "a1b2c3d4e5f60001",
+        "name": "Cycli",
+        "func": "// Cycli: de PLC logt elke persslag in automatisch bedrijf in een ringbuffer (FB_CyclusLog).\n// Hier worden de nieuwe plekken sinds de vorige keer opgehaald en als rijen in cycle gezet.\n//   * tijdstip = leesmoment - (udNuMs - tijd van de slag), dus onafhankelijk van de PLC-klok\n//   * een plek telt pas als audCyclusNr klopt (anders is hij nog niet compleet: volgende keer)\n//   * bij de start van de koppeling wordt de huidige stand het beginpunt (geen oude cycli)\nconst p = msg.payload;\nif (!p.ok) return null;\nconst pr = p.proc;\nconst nr = pr.cyclus_nr;\nconst bufNr = pr.cyclus_buf_nr;\nif (typeof nr !== 'number' || !Array.isArray(bufNr) || typeof pr.nu_ms !== 'number') return null;\nconst size = bufNr.length;\n\nconst last = context.get('lastNr');\nif (last === undefined) {\n    context.set('lastNr', nr);\n    node.status({ fill: 'grey', shape: 'dot', text: `beginpunt cyclus ${nr}` });\n    return null;\n}\nif (nr === last) return null;\n\nlet from;\nif (nr < last) {\n    // teller gedaald: PLC opnieuw gestart, buffer begint opnieuw bij 1\n    node.warn(`Cyclusnummer gedaald van ${last} naar ${nr}: PLC opnieuw gestart`);\n    from = Math.max(1, nr - size + 1);\n} else {\n    from = last + 1;\n    if (nr - from + 1 > size) {\n        node.warn(`${nr - from + 1 - size} cycli gemist: meer dan ${size} slagen sinds de vorige keer lezen`);\n        from = nr - size + 1;\n    }\n}\n\nconst rows = [[], [], [], [], []];                // time, product, cycle_time_s, good, blank_ok\nlet done = from - 1;\nfor (let k = from; k <= nr; k++) {\n    const i = k % size;\n    if (bufNr[i] !== k) break;                     // plek nog niet compleet: volgende seconde verder\n    const ageMs = (pr.nu_ms - pr.cyclus_buf_ms[i]) >>> 0;     // unsigned 32 bit, net als in de PLC\n    const ct = pr.cyclus_buf_tijd[i];\n    rows[0].push(new Date(p.t - ageMs).toISOString());\n    rows[1].push(pr.product);\n    rows[2].push(ct > 0 ? Math.round(ct * 1000) / 1000 : null);\n    rows[3].push(!!pr.cyclus_buf_goed[i]);\n    rows[4].push(!!pr.cyclus_buf_blank[i]);\n    done = k;\n}\ncontext.set('lastNr', done);\nif (!rows[0].length) return null;\nnode.status({ fill: 'green', shape: 'dot', text: `cyclus ${done}` });\nreturn {\n    topic: 'cycle',\n    query: `INSERT INTO cycle (time, product, cycle_time_s, good, blank_ok)\nSELECT * FROM unnest($1::timestamptz[], $2::text[], $3::real[], $4::boolean[], $5::boolean[])`,\n    params: rows,\n};\n",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 530,
+        "y": 300,
+        "wires": [
+            [
+                "a1b2c3d4e5f60014"
+            ]
+        ]
+    },
+    {
+        "id": "a1b2c3d4e5f60011",
+        "type": "function",
+        "z": "a1b2c3d4e5f60001",
+        "name": "Gereedschapswissel",
+        "func": "// Gereedschapswissel: stijgt wissel_count van een gereedschap (HMI-melding in de PLC),\n// dan wordt de wissel geregistreerd met fn_replace_device(). Het oude gereedschap blijft\n// met zijn slagen in de historie, het nieuwe begint bij 0 (zie KPI_SCHEMA.md).\n// Beginpunt: de laatst opgeslagen wissel_count van het huidige gereedschap, zodat een wissel\n// die gebeurde terwijl de koppeling uit stond alsnog wordt geregistreerd.\nconst p = msg.payload;\nif (!p.ok) return null;\nconst cfg = flow.get('config');\nconst base = context.get('base') || {};\nconst out = [];\n\nfor (const tool of cfg.tools) {\n    const s = p.signals.find((x) => x.tag === tool.tag && x.key === 'wissel_count');\n    if (!s) continue;                               // deze seconde niet gelezen\n    const v = s.value;\n    if (base[tool.tag] === undefined) {\n        base[tool.tag] = (tool.wissel_count === null || tool.wissel_count === undefined) ? v : tool.wissel_count;\n    }\n    if (v > base[tool.tag]) {\n        const n = v - base[tool.tag];\n        node.log(`Gereedschapswissel ${tool.tag} (wissel_count ${base[tool.tag]} -> ${v})`);\n        out.push({\n            topic: 'tool_change',\n            query: 'SELECT fn_replace_device($1, NULL, NULL, $2, $3) AS new_device_id',\n            params: [tool.device_id, new Date(p.t).toISOString(),\n                     n === 1 ? 'Gereedschapswissel' : `Gereedschapswissel (${n}x gemeld)`],\n        });\n        node.status({ fill: 'blue', shape: 'dot', text: `${tool.tag} gewisseld` });\n    } else if (v < base[tool.tag]) {\n        node.warn(`wissel_count van ${tool.tag} gedaald (${base[tool.tag]} -> ${v}): PLC-teller gereset? Geen wissel geregistreerd.`);\n    }\n    base[tool.tag] = v;\n}\ncontext.set('base', base);\nreturn [out];\n",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 570,
+        "y": 340,
+        "wires": [
+            [
+                "a1b2c3d4e5f60014"
+            ]
+        ]
+    },
+    {
+        "id": "a1b2c3d4e5f60012",
+        "type": "debug",
+        "z": "a1b2c3d4e5f60001",
+        "name": "PLC-waarden (aanzetten om te bekijken)",
+        "active": false,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "payload",
+        "targetType": "msg",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 620,
+        "y": 380,
+        "wires": []
+    },
+    {
+        "id": "a1b2c3d4e5f60013",
+        "type": "comment",
+        "z": "a1b2c3d4e5f60001",
+        "name": "3. Schrijven naar TimescaleDB (één query tegelijk, in volgorde)",
+        "info": "",
+        "x": 290,
+        "y": 440,
+        "wires": []
+    },
+    {
+        "id": "a1b2c3d4e5f60014",
+        "type": "function",
+        "z": "a1b2c3d4e5f60001",
+        "name": "Schrijfwachtrij",
+        "func": "// Schrijfwachtrij: voert alle queries één voor één en in volgorde uit, zodat bijvoorbeeld\n// een alarm nooit eerder wordt afgesloten dan geopend.\n//   * verbindingsfout (database weg, herstart): na 5 s opnieuw, zo vaak als nodig\n//   * fout in de query zelf (bijv. foreign key): na 3 pogingen overslaan en melden\n//   * geen antwoord binnen 60 s: telt als fout\n// De wachtrij staat in het geheugen: een database-onderbreking kost niets zolang Node-RED draait.\nconst MAX_QUEUE = 50000;          // ruim een dag aan minuutwaarden en cycli\nconst RETRY_MS = 5000;\nconst TIMEOUT_MS = 60000;\nconst TRANSIENT = /ECONN|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|EPIPE|EHOSTUNREACH|timeout|terminat|starting up|shutting down|recovery mode|too many clients|Connection|connect/i;\n\nfunction handle(ev) {\n    const s = context.get('s') || { q: [], busy: 0, seq: 0, fails: 0, waitUntil: 0 };\n    const now = Date.now();\n\n    if (ev.kind === 'job') {\n        if (s.q.length >= MAX_QUEUE) {\n            s.q.splice(1, 1);                      // oudste wachtende overslaan (niet de lopende)\n            if (!s.fullWarned || now - s.fullWarned > 60000) {\n                s.fullWarned = now;\n                node.warn(`Schrijfwachtrij vol (${MAX_QUEUE}): oudste gegevens worden overgeslagen`);\n            }\n        }\n        s.q.push(ev.job);\n    } else if (ev.kind === 'ack') {\n        if (ev.seq !== s.busy) return;             // antwoord op een al afgehandelde poging\n        s.q.shift();\n        s.busy = 0;\n        s.fails = 0;\n    } else if (ev.kind === 'nack') {\n        if (ev.seq !== s.busy) return;\n        s.busy = 0;\n        s.fails += 1;\n        const job = s.q[0];\n        if (!TRANSIENT.test(ev.error) && s.fails >= 3) {\n            node.error(`Query overgeslagen na ${s.fails} pogingen (${job.topic}): ${ev.error}`, { topic: job.topic, payload: job });\n            s.q.shift();\n            s.fails = 0;\n        } else {\n            if (s.fails === 1 || s.fails % 12 === 0) {\n                node.warn(`Database: ${ev.error} (${job.topic}); opnieuw over ${RETRY_MS / 1000} s, wachtrij ${s.q.length}`);\n            }\n            s.waitUntil = now + RETRY_MS;\n            setTimeout(() => handle({ kind: 'kick' }), RETRY_MS);\n        }\n    }\n\n    if (!s.busy && s.q.length && now >= s.waitUntil) {\n        s.seq += 1;\n        s.busy = s.seq;\n        const seq = s.seq;\n        const job = s.q[0];\n        node.send({ topic: job.topic, query: job.query, params: job.params, _seq: seq });\n        setTimeout(() => handle({ kind: 'nack', seq, error: 'timeout: geen antwoord van de database binnen 60 s' }), TIMEOUT_MS);\n    }\n\n    context.set('s', s);\n    node.status(s.fails\n        ? { fill: 'red', shape: 'ring', text: `databasefout (${s.fails}x), wachtrij ${s.q.length}` }\n        : { fill: s.q.length > 20 ? 'yellow' : 'green', shape: 'dot', text: `wachtrij ${s.q.length}` });\n}\n\nif (msg._ack) {\n    handle({ kind: 'ack', seq: msg._seq });\n} else if (msg._nack) {\n    handle({ kind: 'nack', seq: msg._seq, error: msg.error });\n} else if (msg.query) {\n    handle({ kind: 'job', job: { topic: msg.topic, query: msg.query, params: msg.params || [] } });\n}\nreturn null;\n",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "// na een deploy: een query die nog 'liep' opnieuw versturen bij het volgende bericht\nconst s = context.get('s');\nif (s) {\n    s.busy = 0;\n    s.waitUntil = 0;\n    context.set('s', s);\n}\n",
+        "finalize": "",
+        "libs": [],
+        "x": 860,
+        "y": 260,
+        "wires": [
+            [
+                "a1b2c3d4e5f60015"
+            ]
+        ]
+    },
+    {
+        "id": "a1b2c3d4e5f60015",
+        "type": "postgresql",
+        "z": "a1b2c3d4e5f60001",
+        "name": "TimescaleDB",
+        "query": "",
+        "postgreSQLConfig": "a1b2c3d4e5f600c1",
+        "split": false,
+        "rowsPerMsg": 1,
+        "outputs": 1,
+        "x": 860,
+        "y": 500,
+        "wires": [
+            [
+                "a1b2c3d4e5f60016"
+            ]
+        ]
+    },
+    {
+        "id": "a1b2c3d4e5f60016",
+        "type": "function",
+        "z": "a1b2c3d4e5f60001",
+        "name": "Resultaat",
+        "func": "// Antwoord van de database: de wachtrij laat de volgende query gaan, en resultaten die\n// nog iets moeten doen gaan door:\n//   uitgang 2: configuratie -> opslaan\n//   uitgang 3: na een gereedschapswissel de configuratie opnieuw laden (nieuw apparaat en signalen)\nconst ack = { _ack: true, _seq: msg._seq };\nif (msg.topic === 'config') {\n    return [ack, msg, null];\n}\nif (msg.topic === 'tool_change') {\n    return [ack, null, { topic: 'config' }];\n}\nreturn [ack, null, null];\n",
+        "outputs": 3,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 1060,
+        "y": 500,
+        "wires": [
+            [
+                "a1b2c3d4e5f60014"
+            ],
+            [
+                "a1b2c3d4e5f60017"
+            ],
+            [
+                "a1b2c3d4e5f60003"
+            ]
+        ]
+    },
+    {
+        "id": "a1b2c3d4e5f60017",
+        "type": "function",
+        "z": "a1b2c3d4e5f60001",
+        "name": "Configuratie opslaan",
+        "func": "// Configuratie bewaren in de flow-context; alle andere functies lezen hem daar.\nconst cfg = msg.payload && msg.payload[0] && msg.payload[0].config;\nif (!cfg) {\n    node.error('Geen configuratie ontvangen uit fn_koppeling_config()', msg);\n    return null;\n}\nconst first = !flow.get('config');\nflow.set('config', cfg);\nconst text = `${cfg.signals.length} signalen, ${Object.keys(cfg.nodes).length} procesvariabelen, ` +\n             `${Object.keys(cfg.alarms).length} alarmen`;\nif (first) node.log(`Configuratie geladen: ${text}`);\nnode.status({ fill: 'green', shape: 'dot',\n              text: `${text} (${new Date().toLocaleTimeString('nl-NL', { timeZone: 'Europe/Amsterdam' })})` });\nreturn null;\n",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 1270,
+        "y": 500,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "a1b2c3d4e5f60018",
+        "type": "catch",
+        "z": "a1b2c3d4e5f60001",
+        "name": "Fout bij query",
+        "scope": [
+            "a1b2c3d4e5f60015"
+        ],
+        "uncaught": false,
+        "x": 860,
+        "y": 560,
+        "wires": [
+            [
+                "a1b2c3d4e5f60019"
+            ]
+        ]
+    },
+    {
+        "id": "a1b2c3d4e5f60019",
+        "type": "function",
+        "z": "a1b2c3d4e5f60001",
+        "name": "Fout terugmelden",
+        "func": "// Query mislukt: de wachtrij beslist of hij opnieuw geprobeerd of overgeslagen wordt.\nconst error = (msg.error && msg.error.message) || String(msg.payload || 'onbekende fout');\nreturn { _nack: true, _seq: msg._seq, error };\n",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 1060,
+        "y": 560,
+        "wires": [
+            [
+                "a1b2c3d4e5f60014"
+            ]
+        ]
+    },
+    {
+        "id": "a1b2c3d4e5f600c1",
+        "type": "postgreSQLConfig",
+        "name": "TimescaleDB (koppeling)",
+        "host": "DB_HOST",
+        "hostFieldType": "env",
+        "port": "DB_PORT",
+        "portFieldType": "env",
+        "database": "DB_NAME",
+        "databaseFieldType": "env",
+        "ssl": "false",
+        "sslFieldType": "bool",
+        "applicationName": "nodered-koppeling",
+        "applicationNameType": "str",
+        "max": "2",
+        "maxFieldType": "num",
+        "idle": "30000",
+        "idleFieldType": "num",
+        "connectionTimeout": "10000",
+        "connectionTimeoutFieldType": "num",
+        "userFieldType": "env",
+        "userEnv": "DB_USER",
+        "passwordFieldType": "env",
+        "passwordEnv": "DB_PASSWORD"
+    }
+]

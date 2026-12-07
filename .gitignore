@@ -21,3 +21,7 @@ venv/
 # Local overrides / scratch
 docker-compose.override.yml
 *.log
+
+# Node-RED: back-up bij elke Deploy en eventuele (versleutelde) credentials uit de editor
+nodered/flows/.flows*.json.backup
+nodered/flows/*_cred.json

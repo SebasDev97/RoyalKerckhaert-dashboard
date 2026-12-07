@@ -1,7 +1,7 @@
 """
 Simulator voor de Kerckhaert hoefijzerlijn (prototype dashboard).
 
-Speelt de rol van de latere koppeling (Node-RED / Telegraf) en schrijft in
+Speelt de rol van de latere koppeling (Node-RED) en schrijft in
 precies dezelfde tabellen:
 
   * sensorwaarden   -> measurement_1m: per signaal per minuut min/gem/max/laatste,
@@ -9,7 +9,9 @@ precies dezelfde tabellen:
   * IO-Link events  -> device_event   (bijv. 0x8C40 "reinigen", 0x7710 "kortsluiting")
   * parameters      -> parameter_change (schakelpunt OGD550 wijzigt bij kalibratie)
   * proces          -> machine_state, cycle, alarm, calibration*, maintenance_log
-  * apparaatbeheer  -> ventiel EB80-V1 wordt in de historie vervangen (fn_replace_device)
+  * KPI-tellers PLC -> measurement_1m: cumulatieve tellers/timers uit GVL_KPI (zie KPI_SCHEMA.md)
+  * apparaatbeheer  -> ventiel EB80-V1 wordt in de historie vervangen (fn_replace_device),
+                       gereedschap wordt gewisseld bij einde levensduur of beschadiging
 
 Werking:
   1. Lege database: eerst HISTORY_DAYS historie aanmaken.
@@ -20,6 +22,8 @@ Ingebouwde verbanden (SIMULATIE-aannames, geen echte lijngegevens):
   * motor pers wordt langzaam warmer          -> vaker A205 "overbelast"
   * kalibratie "op het randje" van tolerantie -> meer afkeur daarna
   * ventiel V2: kortsluitingen in de laatste dagen (kabelprobleem)
+  * KPI-tellers volgen dezelfde cycli: lege cyclus = lege persslag, kalibratiestuks = uitval,
+    klemcilinder (V1) beweegt alleen met blank, DO_Ventiel = uitwerper (V2) bij elke slag
 """
 import math
 import os
@@ -65,6 +69,18 @@ ALARMS = {
 STILSTAND_RATE, STILSTAND_MED = 0.12, 8.0
 CHANGEOVER_PER_PROD_HOUR = 2.0 / 24.0
 EV_CLEAN, EV_SHORT, EV_UNDERVOLT = 0x8C40, 0x7710, 0x5111
+# indeling zoals tabel machine_state_category (05_kpi.sql) en de categorie-ingang van FB_KPI
+STATE_CATEGORY = {"PRODUCTIE": "productie", "OMSTELLEN": "gepland", "KALIBRATIE": "gepland",
+                  "STORING": "ongepland", "STILSTAND": "ongepland", "UIT": "uit"}
+ACTIVE_STATES = ("PRODUCTIE", "KALIBRATIE", "STILSTAND")     # Machine_Active: hoofdmotor/hydrauliek aan
+TOOLS = ("MATRIJS-BOVEN", "MATRIJS-ONDER", "STEMPEL")
+# PLC-tellers (GVL_KPI): signaal-key -> beginstand (de PLC draait al langer)
+KPI_START = {
+    "kpi_goed_count": 4_812_000, "kpi_uitval_count": 21_400, "kpi_slag_automaat_count": 4_835_000,
+    "kpi_slag_leeg_count": 26_100, "kpi_cilinder_slagen_count": 4_830_000,
+    "kpi_ventiel_schakelingen_count": 4_861_000, "kpi_gepland_s": 15_100_000, "kpi_draai_s": 11_700_000,
+    "kpi_stil_gepland_s": 2_100_000, "kpi_stil_ongepland_s": 1_300_000, "kpi_actief_s": 13_900_000,
+}
 
 
 def lognorm_minutes(median):
@@ -224,6 +240,9 @@ class Line:
         self.ev_clean = self.ev_short = self.ev_volt = None
         self.v1_replaced = False
         self.last_fast = self.last_slow = None
+        self.kpi = {k: float(v) for k, v in KPI_START.items()}
+        self.tools = {tag: dict(strokes=0, wissels=0) for tag in TOOLS}
+        self.mo_replaced = False
 
     # ---------------------------------------------------------------- helpers
     def factor(self):
@@ -308,6 +327,8 @@ class Line:
         self.att_id += 1
         scrap = random.randint(1, 4) if ok else random.randint(3, 15)
         c["scrap"] += scrap
+        # kalibratiestuks gaan door de pers en belanden in de uitvalgoot
+        self._stroke(scrap, blank=True, good=False)
         self.buf.rows["calibration_attempt"].append((self.att_id, c["id"], n, t, self.product, "OK" if ok else "NOK", scrap))
         maxdev = 0.0
         for prm in CAL_PARAMS:
@@ -354,11 +375,32 @@ class Line:
         self.valves["EB80-V1"] = dict(cycles=0, act=0.0, sc=0, oc=0)
         self.v1_replaced = True
 
+    def replace_tool(self, t, tag, reason):
+        """Gereedschapswissel: HMI-melding -> wissel_count +1 -> koppeling roept fn_replace_device aan."""
+        tool = self.tools[tag]
+        tool["wissels"] += 1
+        self.buf.flush(self.conn)
+        with self.conn.cursor() as cur:
+            cur.execute("SELECT count(*) FROM device WHERE tag = %s", (tag,))
+            n = cur.fetchone()[0] + 1
+            cur.execute("SELECT fn_replace_device(%s, %s, NULL, %s, %s)",
+                        (self.reg.device[tag], f"SN-{tag}-{n:04d}", t, reason))
+        self.conn.commit()
+        self.reg.reload(self.conn)
+        tool["strokes"] = 0
+
     # ---------------------------------------------------------------- stap
     def step(self, t, dt):
         hours = dt / 3600.0
         if not self.live and not self.v1_replaced and t >= self.history_end - timedelta(days=9):
             self.replace_valve_v1(t)
+        if not self.live and not self.mo_replaced and t >= self.history_end - timedelta(days=6):
+            self.mo_replaced = True
+            self.replace_tool(t, "MATRIJS-ONDER", "Beschadiging matrijs")
+        for tag, tool in self.tools.items():
+            rated = self.reg.rated.get(tag)
+            if rated and tool["strokes"] >= rated:
+                self.replace_tool(t, tag, "Einde levensduur")
 
         if not self.schedule_on(t):
             if self.state != "UIT":
@@ -415,8 +457,37 @@ class Line:
             self.event_close(t, self.ev_clean); self.ev_clean = None
 
         self.ogd_hours += hours
+        self._kpi_timers(t, dt)
         self._thermal(dt)
         self._sample(t)
+
+    def _kpi_timers(self, t, dt):
+        """Bedrijfstijdtimers zoals FB_KPI in de PLC: alleen binnen geplande productietijd."""
+        k = self.kpi
+        if self.schedule_on(t):
+            k["kpi_gepland_s"] += dt
+            cat = STATE_CATEGORY.get(self.state)
+            if cat == "productie":
+                k["kpi_draai_s"] += dt
+            elif cat == "gepland":
+                k["kpi_stil_gepland_s"] += dt
+            else:                                   # storing, stilstand of uit terwijl gepland
+                k["kpi_stil_ongepland_s"] += dt
+        if self.state in ACTIVE_STATES:
+            k["kpi_actief_s"] += dt
+
+    def _stroke(self, n=1, blank=True, good=True):
+        """n persslagen: tellers zoals de PLC ze ziet (flank Pers_Slag + Materiaal_Aanwezig)."""
+        k = self.kpi
+        if blank:
+            k["kpi_slag_automaat_count"] += n
+            k["kpi_cilinder_slagen_count"] += n          # klemcilinder beweegt alleen met blank
+            k["kpi_goed_count" if good else "kpi_uitval_count"] += n
+        else:
+            k["kpi_slag_leeg_count"] += n
+        k["kpi_ventiel_schakelingen_count"] += n         # uitwerper bij elke slag
+        for tool in self.tools.values():
+            tool["strokes"] += n
 
     def _produce(self, t, dt):
         self.cycle_acc += dt
@@ -427,6 +498,7 @@ class Line:
             good = random.random() > 0.003 + 0.03 * max(0.0, self.cal_quality - 0.5)
             blank_ok = random.random() > 0.005
             self.buf.rows["cycle"].append((tc, self.product, round(ct, 3), good, blank_ok))
+            self._stroke(1, blank=blank_ok, good=good)
             if blank_ok:
                 self.valves["EB80-V1"]["cycles"] += 1
                 self.valves["EB80-V1"]["act"] += 0.6 * ct
@@ -483,6 +555,12 @@ class Line:
                 add(t, sig[(d, "power_kw")], max(0, power + random.gauss(0, 0.3 * n)))
                 add(t, sig[(d, "motor_temp_c")], self.temp[d] + random.gauss(0, 0.4))
                 add(t, sig[(d, "fault_code")], float(fault))
+            # KPI-tellers en -timers uit de PLC (OPC UA, elke seconde uitgelezen)
+            for key, v in self.kpi.items():
+                add(t, sig[("PLC", key)], float(int(v)))
+            add(t, sig[("PLC", "kpi_gepland")], 1.0 if self.schedule_on(t) else 0.0)
+            for tag, tool in self.tools.items():
+                add(t, sig[(tag, "wissel_count")], float(tool["wissels"]))
 
         # acyclische tellers: één keer per minuut uitlezen
         if self.last_slow is None or minute_of(t) != minute_of(self.last_slow):
@@ -593,6 +671,15 @@ def resume(conn, line):
     line.refl = float(latest("OGD550", "reflectivity_pct", 80))
     line.vfd_drift = 20.0
     line.v1_replaced = True
+    line.mo_replaced = True
+    for key in line.kpi:
+        line.kpi[key] = float(latest("PLC", key, line.kpi[key]))
+    with conn.cursor() as cur:
+        cur.execute("SELECT tag, slagen FROM v_tool_life")
+        strokes = dict(cur.fetchall())
+    for tag, tool in line.tools.items():
+        tool["wissels"] = int(latest(tag, "wissel_count", 0))
+        tool["strokes"] = int(strokes.get(tag) or 0)
     with conn.cursor() as cur:
         cur.execute("SELECT product FROM machine_state ORDER BY time DESC LIMIT 1")
         line.product = cur.fetchone()[0] or line.product
