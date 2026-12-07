@@ -26,6 +26,8 @@ vult de database met realistische, samenhangende data zolang de echte koppelinge
 
 ## Starten
 
+> Stap-voor-stap uitleg voor niet-technische gebruikers op Windows (Docker installeren, starten, Exor-paneel, lijnmodus, problemen oplossen): zie **[setup.md](setup.md)**.
+
 Nodig: [Docker Desktop](https://www.docker.com/products/docker-desktop/) (Windows/Mac) of Docker Engine (Linux).
 
 ```bash

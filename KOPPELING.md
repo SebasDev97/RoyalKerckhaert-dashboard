@@ -29,8 +29,9 @@ kalibratiegegevens. Zonder IO-Link master blijven de OGD550/EB80-panelen leeg; d
 - De lijnmodus heeft een eigen projectnaam (`kerckhaert-lijn`): eigen containers en een eigen database.
   De simulator draait daar nooit, dus de twee schrijven nooit door elkaar.
 - Beide gebruiken poort 5432 en 3000: **stop eerst de demo** (`docker compose stop`; de data blijft).
-- Op de lijnserver: zet in `.env` `COMPOSE_FILE=docker-compose.yml:docker-compose.lijn.yml`, dan is een
-  gewone `docker compose up -d` de lijnmodus.
+- Op de lijnserver: zet in `.env` `COMPOSE_PATH_SEPARATOR=;` en
+  `COMPOSE_FILE=docker-compose.yml;docker-compose.lijn.yml`, dan is een gewone `docker compose up -d` de
+  lijnmodus (de puntkomma werkt op Windows, macOS en Linux).
 - Node-RED-editor: **http://\<server\>:1880**, gebruiker `admin`, wachtwoord `NODERED_ADMIN_PASSWORD`.
 
 ## 2. Instellingen (`.env`)

@@ -7,8 +7,8 @@
 # Eigen projectnaam: eigen containers en een eigen, lege database. De demo (simulator) blijft
 # onaangeroerd, en de twee kunnen nooit in dezelfde database schrijven. Ze gebruiken wel dezelfde
 # poorten: stop de demo eerst (docker compose down, zonder -v houdt de demodata).
-# Op de lijnserver: zet COMPOSE_FILE=docker-compose.yml:docker-compose.lijn.yml in .env, dan is
-# een gewone "docker compose up -d" de lijnmodus.
+# Op de lijnserver: zet COMPOSE_PATH_SEPARATOR=; en COMPOSE_FILE=docker-compose.yml;docker-compose.lijn.yml
+# in .env (zie .env.example), dan is een gewone "docker compose up -d" de lijnmodus.
 name: kerckhaert-lijn
 
 services:
