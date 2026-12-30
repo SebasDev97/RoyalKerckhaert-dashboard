@@ -18,6 +18,26 @@ const { OPCUACertificateManager } = require('node-opcua-certificate-manager');
 
 const adminPassword = process.env.NODERED_ADMIN_PASSWORD;
 
+const WARN_INTERVAL_MS = 10 * 60 * 1000;
+
+/**
+ * Waarschuwing die zich niet elke seconde herhaalt: per functienode en sleutel hooguit één keer per interval.
+ * Gebruik in een functienode:
+ *   const warnEvery = global.get('warnEvery')(node, context);
+ *   warnEvery('sleutel', 'tekst');
+ */
+function createWarnEvery(node, context) {
+    return (key, text, intervalMs = WARN_INTERVAL_MS) => {
+        const now = Date.now();
+        const warned = context.get('warned') || {};
+        if (!warned[key] || now - warned[key] > intervalMs) {
+            warned[key] = now;
+            context.set('warned', warned);
+            node.warn(text);
+        }
+    };
+}
+
 module.exports = {
     uiPort: 1880,
 
@@ -35,8 +55,9 @@ module.exports = {
         default: adminPassword ? undefined : { permissions: 'read' },
     },
 
-    // Modules voor de functienodes (geïnstalleerd in de image, werkt zonder internet)
+    // Modules en hulpfuncties voor de functienodes (modules zitten in de image, werkt zonder internet)
     functionGlobalContext: {
+        warnEvery: createWarnEvery,
         opcua,
         opcuaCertificateManager: () => new OPCUACertificateManager({
             rootFolder: '/data/pki',                    // clientcertificaat blijft bewaard in het volume

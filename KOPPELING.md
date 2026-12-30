@@ -134,6 +134,9 @@ De flows staan in `nodered/flows/flows.json` en zijn in de container gemount. **
 direct naar dat bestand; commit het daarna. Op een Linux-server moet de map `nodered/flows` schrijfbaar zijn
 voor gebruiker 1000 (`sudo chown -R 1000:1000 nodered/flows`).
 
+Bij een update horen `flows.json` en `nodered/settings.js` bij elkaar (de flows gebruiken de hulpfunctie
+`warnEvery` uit `settings.js`). Herstart daarna Node-RED: `docker compose … restart nodered`.
+
 Extra Node-RED-modules: toevoegen in `nodered/package.json` en `docker compose … up -d --build`. Installeren
 via de palette in de editor werkt ook, maar die modules staan alleen in het volume.
 
