@@ -191,6 +191,7 @@ def write_scenario(t0, states, values):
         write_states(cur, t0, states)
         write_counters(cur, t0, values)
         write_tool_change(cur, t0)
+        write_first_hour_reset(cur, t0)
     with psycopg.connect(TEST_URL, autocommit=True) as c:  # uurwaarden materialiseren zoals in productie
         c.execute("CALL refresh_continuous_aggregate('measurement_1h', NULL, NULL)")
 
@@ -228,6 +229,19 @@ def write_tool_change(cur, t0):
     new_signal_id = tool_change_signals(cur)[CHANGED_TOOL]
     rows += [minute_row(t0, i, new_signal_id, 1, 1) for i in range(TOOL_CHANGE_MINUTE, MINUTES)]
     copy_measurements(cur, rows)
+
+
+def first_hour(t0):
+    """Heel uur ruim vóór het scenario, voor de reset in het allereerste uur met data."""
+    return t0.replace(minute=0) - timedelta(days=2)
+
+
+def write_first_hour_reset(cur, t0):
+    """Teller die op 0 begint, tot 10 telt, in hetzelfde uur reset en daarna tot 5 telt."""
+    cur.execute("SELECT signal_id FROM v_signal WHERE tag = 'EB80' AND key = 'switch_on_count' AND is_current")
+    signal_id = cur.fetchone()[0]
+    start = first_hour(t0)
+    copy_measurements(cur, [minute_row(start, 10, signal_id, 0, 10), minute_row(start, 11, signal_id, 0, 5)])
 
 
 def tool_change_signals(cur):
@@ -385,6 +399,7 @@ def test_sql(e):
             return c.execute(sql, args).fetchone()[0]
 
         test_sql_counters(e, value)
+        test_sql_first_hour_reset(e, value)
         test_sql_oee(e, c)
         test_sql_run(e, c)
         test_sql_tool_life(e, c, value)
@@ -402,6 +417,13 @@ def test_sql_counters(e, value):
     for bucket in ("5 minutes", "1 hour", "1 day"):
         name = f"fn_kpi_series kpi_goed_count som ({bucket})"
         check("SQL", name, e.total["kpi_goed_count"], value(series, start, end, bucket))
+
+
+def test_sql_first_hour_reset(e, value):
+    start = first_hour(e.t0)
+    increase = "SELECT fn_kpi_increase('switch_on_count', %s, %s, 'EB80')"
+    for name, end in (("dat uur", start + timedelta(hours=1)), ("langer venster", e.t1)):
+        check("SQL", f"reset in het eerste uur met data ({name})", 15, value(increase, start, end))
 
 
 def test_sql_oee(e, c):

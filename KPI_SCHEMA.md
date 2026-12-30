@@ -95,7 +95,8 @@ Node-RED doet dit in `nodered/flows/flows.json`; de werking staat in [KOPPELING.
 **Toename van een teller.** Voor elk meetpunt: `stand − vorige stand`. Is de stand gedaald (reset), dan
 telt de nieuwe stand. Het allereerste meetpunt ooit telt `last − min` (de toename binnen dat meetpunt).
 Bevat een heel uur een reset (min van het uur < vorige stand), dan rekent de query met minuutdata, zodat
-er ook dan niets verloren gaat. Resolutie: één minuut.
+er ook dan niets verloren gaat. Het eerste uur met data (geen eerdere stand in de 31 dagen ervoor) rekent altijd
+met minuutdata, omdat een reset daar niet aan de uurwaarde te zien is. Resolutie: één minuut.
 
 ## 5. KPI-formules
 

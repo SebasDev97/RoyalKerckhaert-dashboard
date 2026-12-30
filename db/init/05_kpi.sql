@@ -54,19 +54,23 @@ INSERT INTO machine_state_category VALUES
 --   Reset binnen een heel uur (min van het uur < vorige stand): dan rekent de hele
 --   query met minuutdata, zodat er niets verloren gaat. Resets zijn zeldzaam.
 --   Eerste meetpunt ooit (geen eerdere stand): toename binnen dat meetpunt (last - min).
+--   Zonder eerdere stand is een reset in het eerste uur niet te zien aan de uurwaarde;
+--   dat uur wordt daarom altijd met minuutdata gerekend.
 -- ---------------------------------------------------------------------
-CREATE FUNCTION fn_kpi_deltas(p_key text, t0 timestamptz, t1 timestamptz, p_tag text DEFAULT 'PLC',
-                              p_use_hourly boolean DEFAULT true)
+CREATE OR REPLACE FUNCTION fn_kpi_deltas(p_key text, t0 timestamptz, t1 timestamptz, p_tag text DEFAULT 'PLC',
+                                         p_use_hourly boolean DEFAULT true)
 RETURNS TABLE (t timestamptz, delta double precision)
 LANGUAGE plpgsql STABLE AS $$
 -- PL/pgSQL met EXECUTE: elke aanroep wordt gepland met de echte tijden, zodat TimescaleDB
 -- chunks en de uurwaarden kan afbakenen (een SQL-functie krijgt een generiek plan en is ~100x trager).
 DECLARE
-    v_ids   integer[];
-    v_h0    timestamptz;
-    v_h1    timestamptz;
-    v_base  double precision;
-    v_reset boolean;
+    v_ids     integer[];
+    v_h0      timestamptz;
+    v_h1      timestamptz;
+    v_first   timestamptz;
+    v_minutes integer;
+    v_base    double precision;
+    v_reset   boolean;
 BEGIN
     IF t1 <= t0 THEN
         RETURN;
@@ -80,6 +84,25 @@ BEGIN
                  WHEN date_trunc('hour', t0) = t0 THEN t0
                  ELSE least(date_trunc('hour', t0) + interval '1 hour', t1) END;
     v_h1 := greatest(date_trunc('hour', t1), v_h0);
+
+    IF v_h1 > v_h0 THEN
+        -- eerste uur met data, alleen als er geen eerdere stand is en de minuutdata nog bestaat
+        EXECUTE '
+            SELECT h.time FROM measurement_1h h
+            WHERE h.signal_id = ANY($1) AND h.time >= $2 AND h.time < $3
+              AND NOT EXISTS (SELECT 1 FROM measurement_1m m
+                              WHERE m.signal_id = ANY($1) AND m.time < $2 AND m.time >= $2 - interval ''31 days'')
+            ORDER BY h.time LIMIT 1'
+        INTO v_first USING v_ids, v_h0, v_h1;
+        IF v_first IS NOT NULL THEN
+            EXECUTE 'SELECT 1 FROM measurement_1m m
+                     WHERE m.signal_id = ANY($1) AND m.time >= $2 AND m.time < $2 + interval ''1 hour'' LIMIT 1'
+            INTO v_minutes USING v_ids, v_first;
+            IF v_minutes IS NOT NULL THEN
+                v_h0 := v_first + interval '1 hour';
+            END IF;
+        END IF;
+    END IF;
 
     IF v_h1 > v_h0 THEN
         EXECUTE '
