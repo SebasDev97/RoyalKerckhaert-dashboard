@@ -135,7 +135,47 @@ Drempel wijzigen: `UPDATE kpi_setting SET value = 65 WHERE key = 'oee_alarm_pct'
 evaluatie, binnen een minuut). Het contactpunt **Kerckhaert TD (placeholder)** is een webhook naar een
 niet-bestaand adres: vul de echte bestemming in voordat dit op de lijn draait.
 
-## 7. Bekende beperkingen
+## 7. PLC koppelen (CODESYS, Hitachi HX)
+
+De bestanden in `plc/` zijn Structured Text om te reviewen en zelf in het project te plakken; er wordt niets
+automatisch naar de PLC gestuurd. Volgorde: `GVL_KPI` (globale variabelenlijst), `FB_KpiTeller`, `FB_Bedrijfstijd`,
+`FB_CilinderSlag`, `FB_PersSlag`, `FB_KPI`, en `PRG_KPI` (elke cyclus aanroepen).
+
+1. Controleer dat de variabelen uit `GVL_KPI` echt persistent zijn (lijst *Persistent Variables*, test met uit/aan).
+2. Koppel in `PRG_KPI` alle `TODO_`-namen aan de echte signalen. Het programma compileert bewust niet zolang er
+   nog een `TODO_` in staat.
+
+| Ingang `FB_KPI` | Koppelen aan |
+|---|---|
+| `xProductSensor` | productsensor uitvoer (telt alleen goede stuks) |
+| `xAfkeurSensor` / `xAfkeurKnop` | afkeursensor uitvalgoot en/of HMI-knop afkeur (`FALSE` als niet aanwezig) |
+| `xPersSlag` | slagdetectie: pers gaat omlaag |
+| `xMateriaalAanwezig` | materiaalsensor in de matrijs |
+| `xCilinderUit` / `xCilinderIn` | eindstandsensoren cilinder (of `aansturing` / `NOT aansturing`) |
+| `xDoVentiel` | uitgang van de PLC naar het ventiel |
+| `xGeplandProductie` | PLC-signaal geplande productietijd |
+| `xInProductie` | `Machine_Running` in automatisch bedrijf, **niet** tijdens kalibratie |
+| `xGeplandeStop` | omstellen, kalibratie of gepland onderhoud |
+| `xMachineActief` | `Machine_Active`: hoofdmotor/hydrauliekpomp aan |
+| `axGereedschapGewisseld[1..3]` | HMI-puls "gereedschap gewisseld": 1 = bovenmatrijs, 2 = ondermatrijs, 3 = stempel |
+
+3. Zet alle variabelen van `GVL_KPI` in de *Symbol Configuration* en neem de echte NodeIds over in
+   `db/init/03_seed.sql` (kolom `address`).
+
+## 8. Resets
+
+- **Gereedschapswissel:** de operator meldt de wissel op de HMI (puls op `axGereedschapGewisseld[i]`). De PLC
+  verhoogt `audGereedschapWissel[i]` en zet alleen de HMI-teller van dat gereedschap op 0. De totale tellers
+  blijven staan. De koppeling registreert de wissel met `fn_replace_device()`; vanaf dat moment telt het
+  dashboard de slagen van het nieuwe gereedschap, en de slagen van het oude blijven in de historie.
+  Handmatig kan ook:
+  `SELECT fn_replace_device((SELECT id FROM device WHERE tag = 'STEMPEL' AND removed_at IS NULL), 'SN-…', NULL, now(), 'Gereedschapswissel');`
+- **Run (in plaats van order):** geen reset nodig. Een nieuwe run begint vanzelf bij een productwissel of bij
+  opstart na `UIT`. Kies een eerdere run met de variabele **Run** op het productiedashboard.
+- **Nooit tellers in de PLC op 0 zetten om iets te "resetten":** het dashboard vangt een reset wel op, maar
+  het is niet nodig.
+
+## 9. Bekende beperkingen
 
 - Resolutie één minuut: "afgelopen uur" telt de minuutrijen vanaf `now() − 1 uur`.
 - Kalibratiestuks gaan door de pers en tellen als uitval. Ze tellen ook mee in de prestatie, terwijl

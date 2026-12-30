@@ -1,6 +1,6 @@
 # Dashboard-prototype hoefijzerlijn
 
-Werkend prototype van het lijndashboard met drie schermen: **operator**, **technische dienst** en **R&D**.
+Werkend prototype van het lijndashboard met vijf schermen: **operator**, **technische dienst**, **productie**, **onderhoud** en **R&D**.
 Het draait op dezelfde onderdelen als de definitieve oplossing (TimescaleDB + Grafana). Een simulator
 vult de database met realistische, samenhangende data zolang de echte koppelingen er nog niet zijn.
 
@@ -196,45 +196,10 @@ Het volledige schema (signalen, formules, rekenregels) staat in **[KPI_SCHEMA.md
 - Alerts en datasources laadt Grafana alleen bij een herstart: `docker compose restart grafana`.
 - Bovenin beide dashboards kies je de **database**: `TimescaleDB` (de lijn) of `TimescaleDB (test)` (het testscenario).
 
-### PLC (CODESYS, Hitachi HX)
+### PLC en resets
 
-De bestanden in `plc/` zijn Structured Text om te reviewen en zelf in het project te plakken; er wordt niets
-automatisch naar de PLC gestuurd. Volgorde: `GVL_KPI` (globale variabelenlijst), `FB_KpiTeller`, `FB_Bedrijfstijd`,
-`FB_CilinderSlag`, `FB_PersSlag`, `FB_KPI`, en `PRG_KPI` (elke cyclus aanroepen).
-
-1. Controleer dat de variabelen uit `GVL_KPI` echt persistent zijn (lijst *Persistent Variables*, test met uit/aan).
-2. Koppel in `PRG_KPI` alle `TODO_`-namen aan de echte signalen. Het programma compileert bewust niet zolang er
-   nog een `TODO_` in staat.
-
-| Ingang `FB_KPI` | Koppelen aan |
-|---|---|
-| `xProductSensor` | productsensor uitvoer (telt alleen goede stuks) |
-| `xAfkeurSensor` / `xAfkeurKnop` | afkeursensor uitvalgoot en/of HMI-knop afkeur (`FALSE` als niet aanwezig) |
-| `xPersSlag` | slagdetectie: pers gaat omlaag |
-| `xMateriaalAanwezig` | materiaalsensor in de matrijs |
-| `xCilinderUit` / `xCilinderIn` | eindstandsensoren cilinder (of `aansturing` / `NOT aansturing`) |
-| `xDoVentiel` | uitgang van de PLC naar het ventiel |
-| `xGeplandProductie` | PLC-signaal geplande productietijd |
-| `xInProductie` | `Machine_Running` in automatisch bedrijf, **niet** tijdens kalibratie |
-| `xGeplandeStop` | omstellen, kalibratie of gepland onderhoud |
-| `xMachineActief` | `Machine_Active`: hoofdmotor/hydrauliekpomp aan |
-| `axGereedschapGewisseld[1..3]` | HMI-puls "gereedschap gewisseld": 1 = bovenmatrijs, 2 = ondermatrijs, 3 = stempel |
-
-3. Zet alle variabelen van `GVL_KPI` in de *Symbol Configuration* en neem de echte NodeIds over in
-   `03_seed.sql` (kolom `address`).
-
-### Resets
-
-- **Gereedschapswissel:** de operator meldt de wissel op de HMI (puls op `axGereedschapGewisseld[i]`). De PLC
-  verhoogt `audGereedschapWissel[i]` en zet alleen de HMI-teller van dat gereedschap op 0. De totale tellers
-  blijven staan. De koppeling registreert de wissel met `fn_replace_device()`; vanaf dat moment telt het
-  dashboard de slagen van het nieuwe gereedschap, en de slagen van het oude blijven in de historie.
-  Handmatig kan ook:
-  `SELECT fn_replace_device((SELECT id FROM device WHERE tag = 'STEMPEL' AND removed_at IS NULL), 'SN-…', NULL, now(), 'Gereedschapswissel');`
-- **Run (in plaats van order):** geen reset nodig. Een nieuwe run begint vanzelf bij een productwissel of bij
-  opstart na `UIT`. Kies een eerdere run met de variabele **Run** op het productiedashboard.
-- **Nooit tellers in de PLC op 0 zetten om iets te "resetten":** het dashboard vangt een reset wel op, maar
-  het is niet nodig.
+Hoe je de PLC-code uit `plc/` koppelt en hoe gereedschapswissels en runs werken, staat in
+[KPI_SCHEMA.md](KPI_SCHEMA.md#7-plc-koppelen-codesys-hitachi-hx).
 
 ### Testen
 
@@ -266,5 +231,6 @@ tijd om het resultaat met eigen ogen te controleren. De lijndatabase wordt niet 
 - Grafana is alleen-lezen. Invoer door de operator (bijvoorbeeld de reden van een stop) moet via het Exor-paneel of de PLC.
 - Dashboards die je in Grafana aanpast, worden in Grafana opgeslagen. Exporteer ze als JSON naar `grafana/dashboards/`
   om ze in versiebeheer te houden.
-- Wachtwoorden staan als standaardwaarden in `docker-compose.yml`. Zet voor gebruik op de lijn een `.env`-bestand neer met
-  `POSTGRES_PASSWORD`, `GRAFANA_DB_PASSWORD` en `GRAFANA_ADMIN_PASSWORD`.
+- Wachtwoorden staan als standaardwaarden in `docker-compose.yml` en `docker-compose.lijn.yml`. Zet voor gebruik op de lijn
+  een `.env`-bestand neer (kopieer `.env.example`) met `POSTGRES_PASSWORD`, `GRAFANA_DB_PASSWORD`, `KOPPELING_DB_PASSWORD`,
+  `GRAFANA_ADMIN_PASSWORD`, `NODERED_ADMIN_PASSWORD` en `NODERED_CREDENTIAL_SECRET`.
