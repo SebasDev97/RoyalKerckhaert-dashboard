@@ -32,7 +32,10 @@ EMULATOR_URL = os.environ.get("EMULATOR_URL", "opc.tcp://plc-emulator:4840/")
 DB_URL = os.environ.get("DATABASE_URL", "postgresql://postgres:lijn_admin@timescaledb:5432/lijn")
 P = "ns=4;s=|var|HX.Application."
 U32, I16, BOOL, STR = ua.VariantType.UInt32, ua.VariantType.Int16, ua.VariantType.Boolean, ua.VariantType.String
-PRODUCTIE, STORING, STILSTAND = 1, 2, 3
+PRODUCTIE, STORING, STILSTAND = 1, 2, 3  # tabel plc_status_code
+UNKNOWN_STATUS = 9
+N_ALARM = 64  # GVL_Dashboard.cMaxAlarm
+TOOL_COUNTER = "GVL_KPI.audGereedschapWissel[3]"  # slot 3 = STEMPEL
 FAILS = []
 
 
@@ -55,6 +58,9 @@ class Line:
     def one(self, sql, *args):
         return self.db.execute(sql, args).fetchone()
 
+    def count(self, sql, *args):
+        return self.one(sql, *args)[0]
+
     def last_state(self):
         return self.one("SELECT state, product FROM machine_state ORDER BY time DESC LIMIT 1")
 
@@ -75,138 +81,164 @@ class Line:
             await self.write("GVL_Dashboard.sProduct", product, STR)
         await self.write("GVL_Dashboard.iStatus", status, I16)
 
+    async def set_alarms(self, *indexes):
+        """Zet precies deze axAlarm[1..64] aan."""
+        await self.write("GVL_Dashboard.axAlarm", [i + 1 in indexes for i in range(N_ALARM)], BOOL)
+
+    async def until_state(self, state, product):
+        await self.until(lambda: self.last_state() == (state, product))
+        return self.last_state()
+
 
 async def scenario(ln):
     t_start = ln.now()
-    names = {r[0]: r[1] for r in ln.db.execute("SELECT code, state FROM plc_status_code")}
     current = await ln.read("GVL_Dashboard.sProduct")
-    prod = "ACHTER-2" if current != "ACHTER-2" else "VOOR-2"
-    await ln.write("GVL_Dashboard.axAlarm", [False] * 64, BOOL)
+    product = "ACHTER-2" if current != "ACHTER-2" else "VOOR-2"
+    await ln.set_alarms()
 
+    await test_state(ln, product)
+    t_cycles = await test_cycles(ln, product)
+    await test_alarms(ln, since=t_cycles)
+    await test_tool_change(ln)
+    await test_minute_values(ln)
+    print(f"Testdata vanaf {t_start:%H:%M:%S} in de lijndatabase.", flush=True)
+
+
+async def test_state(ln, product):
     print("1. Machinestatus en product", flush=True)
-    await ln.set_state(PRODUCTIE, prod)
-    r = await ln.until(lambda: ln.last_state() == ("PRODUCTIE", prod) and ln.last_state())
-    check("statuswissel -> machine_state", r == ("PRODUCTIE", prod), f"laatste rij {ln.last_state()}")
+    await ln.set_state(PRODUCTIE, product)
+    last = await ln.until_state("PRODUCTIE", product)
+    check("statuswissel -> machine_state", last == ("PRODUCTIE", product), f"laatste rij {last}")
 
-    n0 = ln.one("SELECT count(*) FROM machine_state")[0]
-    await ln.write("GVL_Dashboard.iStatus", 9, I16)
+    count_states = "SELECT count(*) FROM machine_state"
+    before = ln.count(count_states)
+    await ln.set_state(UNKNOWN_STATUS)
     await asyncio.sleep(3)
-    check("onbekende statuscode 9 -> geen rij", ln.one("SELECT count(*) FROM machine_state")[0] == n0)
-    await ln.write("GVL_Dashboard.iStatus", PRODUCTIE, I16)
+    check(f"onbekende statuscode {UNKNOWN_STATUS} -> geen rij", ln.count(count_states) == before)
 
+    await ln.set_state(PRODUCTIE)
     await ln.write("GVL_Dashboard.sProduct", "BESTAAT-NIET", STR)
-    r = await ln.until(lambda: ln.last_state() == ("PRODUCTIE", None) and ln.last_state())
-    check(
-        "onbekend product -> product leeg (geen foreign-key-fout)",
-        r == ("PRODUCTIE", None),
-        f"laatste rij {ln.last_state()}",
-    )
-    await ln.write("GVL_Dashboard.sProduct", prod, STR)
-    await ln.until(lambda: ln.last_state() == ("PRODUCTIE", prod))
+    last = await ln.until_state("PRODUCTIE", None)
+    name = "onbekend product -> product leeg (geen foreign-key-fout)"
+    check(name, last == ("PRODUCTIE", None), f"laatste rij {last}")
+    await ln.write("GVL_Dashboard.sProduct", product, STR)
+    await ln.until_state("PRODUCTIE", product)
 
+
+async def test_cycles(ln, product):
+    """Laat de emulator kort produceren; geeft het beginmoment terug."""
     print("2. Cycli uit de ringbuffer", flush=True)
     await ln.set_state(STILSTAND)
-    await ln.until(lambda: ln.last_state()[0] == names[STILSTAND])
+    await ln.until_state("STILSTAND", product)
     await asyncio.sleep(2)
-    nr0, t0 = await ln.read("GVL_Dashboard.udCyclusNr"), ln.now()
+    first, t0 = await ln.read("GVL_Dashboard.udCyclusNr"), ln.now()
     await ln.set_state(PRODUCTIE)
     await asyncio.sleep(13)
     await ln.set_state(STILSTAND)
-    await ln.until(lambda: ln.last_state()[0] == names[STILSTAND])
-    nr1 = await ln.read("GVL_Dashboard.udCyclusNr")
+    await ln.until_state("STILSTAND", product)
+    strokes = await ln.read("GVL_Dashboard.udCyclusNr") - first
     await asyncio.sleep(2)
-    t1 = ln.now()
-    rows = ln.db.execute(
-        "SELECT time, product, cycle_time_s FROM cycle WHERE time >= %s AND time < %s ORDER BY time", (t0, t1)
-    ).fetchall()
+
+    sql = "SELECT time, product, cycle_time_s FROM cycle WHERE time >= %s AND time < %s ORDER BY time"
+    rows = ln.db.execute(sql, (t0, ln.now())).fetchall()
     check(
         "aantal cycli = aantal slagen in de PLC",
-        len(rows) == nr1 - nr0 and len(rows) >= 3,
-        f"database {len(rows)}, PLC {nr1 - nr0}",
+        len(rows) == strokes and len(rows) >= 3,
+        f"database {len(rows)}, PLC {strokes}",
     )
-    check("product van de cycli", all(r[1] == prod for r in rows))
+    check("product van de cycli", all(row_product == product for _, row_product, _ in rows))
     check("eerste slag na stilstand: cyclustijd leeg", bool(rows) and rows[0][2] is None)
     gaps = [(b[0] - a[0]).total_seconds() for a, b in zip(rows, rows[1:])]
     check(
         "tijdstippen volgen de cyclustijd (PLC-klok)",
-        all(abs(g - r[2]) < 0.3 for g, r in zip(gaps, rows[1:])),
-        "verschil tijdstippen " + ", ".join(f"{g:.2f}" for g in gaps),
+        all(abs(gap - cycle_time) < 0.3 for gap, (_, _, cycle_time) in zip(gaps, rows[1:])),
+        "verschil tijdstippen " + ", ".join(f"{gap:.2f}" for gap in gaps),
     )
+    return t0
 
+
+async def test_alarms(ln, since):
     print("3. Alarmen", flush=True)
-    bits = [False] * 64
-    bits[5] = True  # axAlarm[6] = A310
-    bits[39] = True  # axAlarm[40]: geen alarm_def -> alleen een waarschuwing
-    await ln.write("GVL_Dashboard.axAlarm", bits, BOOL)
+    await ln.set_alarms(6, 40)  # 6 = A310; 40 heeft geen alarm_def -> alleen een waarschuwing
     await ln.set_state(STORING)
-    r = await ln.until(
-        lambda: ln.one("SELECT count(*) FROM alarm WHERE code = 'A310' AND end_time IS NULL AND start_time >= %s", t0)[
-            0
-        ]
-    )
-    check("alarmbit -> open alarm A310", r == 1)
-    check(
-        "bit zonder alarm_def -> geen alarm",
-        ln.one("SELECT count(*) FROM alarm WHERE code <> 'A310' AND start_time >= %s", t0)[0] == 0,
-    )
-    check("status STORING", (await ln.until(lambda: ln.last_state()[0] == "STORING")) is True)
+    sql = "SELECT count(*) FROM alarm WHERE code = 'A310' AND end_time IS NULL AND start_time >= %s"
+    opened = await ln.until(lambda: ln.count(sql, since))
+    check("alarmbit -> open alarm A310", opened == 1)
+    others = ln.count("SELECT count(*) FROM alarm WHERE code <> 'A310' AND start_time >= %s", since)
+    check("bit zonder alarm_def -> geen alarm", others == 0)
+    check("status STORING", await ln.until(lambda: ln.last_state()[0] == "STORING"))
     await asyncio.sleep(2)
-    await ln.write("GVL_Dashboard.axAlarm", [False] * 64, BOOL)
-    await ln.set_state(PRODUCTIE)
-    r = await ln.until(
-        lambda: ln.one(
-            "SELECT end_time - start_time FROM alarm WHERE code = 'A310' AND start_time >= %s AND end_time IS NOT NULL",
-            t0,
-        )
-    )
-    check("alarm weg -> end_time ingevuld", bool(r) and r[0] > timedelta(seconds=1), f"duur {r[0] if r else '-'}")
 
+    await ln.set_alarms()
+    await ln.set_state(PRODUCTIE)
+    sql = "SELECT end_time - start_time FROM alarm WHERE code = 'A310' AND start_time >= %s AND end_time IS NOT NULL"
+    closed = await ln.until(lambda: ln.one(sql, since))
+    duration = closed[0] if closed else None
+    check(
+        "alarm weg -> end_time ingevuld",
+        duration is not None and duration > timedelta(seconds=1),
+        f"duur {duration or '-'}",
+    )
+
+
+async def test_tool_change(ln):
     print("4. Gereedschapswissel (HMI-teller audGereedschapWissel[3] = STEMPEL)", flush=True)
-    current_id = lambda: ln.one("SELECT id FROM device WHERE tag = 'STEMPEL' AND removed_at IS NULL")[0]
+
+    def current_id():
+        return ln.one("SELECT id FROM device WHERE tag = 'STEMPEL' AND removed_at IS NULL")[0]
+
     for n in (1, 2):  # twee keer: de tweede werkt alleen als de configuratie herladen is
-        d0 = current_id()
-        w = await ln.read("GVL_KPI.audGereedschapWissel[3]")
-        await ln.write("GVL_KPI.audGereedschapWissel[3]", w + 1, U32)
-        d1 = await ln.until(lambda: current_id() != d0 and current_id())
-        old = ln.one("SELECT removal_reason FROM device WHERE id = %s", d0)[0]
+        old_id = current_id()
+        await ln.write(TOOL_COUNTER, await ln.read(TOOL_COUNTER) + 1, U32)
+        replaced = await ln.until(lambda old_id=old_id: current_id() != old_id)
+        reason = ln.one("SELECT removal_reason FROM device WHERE id = %s", old_id)[0]
         check(
             f"wissel {n}: nieuw gereedschap, oud afgemeld",
-            bool(d1) and old == "Gereedschapswissel",
-            f"device {d0} -> {d1}, reden {old!r}",
+            replaced and reason == "Gereedschapswissel",
+            f"device {old_id} -> {current_id()}, reden {reason!r}",
         )
         await asyncio.sleep(3)
 
+
+async def test_minute_values(ln):
     print("5. Meetwaarden per minuut (wacht op een volle minuut)", flush=True)
     now = ln.now()
     minute = now.replace(second=0, microsecond=0) + timedelta(minutes=1)
     await asyncio.sleep((minute - now).total_seconds() - 2)
-    g_before = await ln.read("GVL_KPI.udGoed")
+    good_before = await ln.read("GVL_KPI.udGoed")
     await asyncio.sleep(64)
-    g_after = await ln.read("GVL_KPI.udGoed")
-    sql = """SELECT m.min, m.max, m.last, m.avg, m.samples FROM measurement_1m m JOIN v_signal v USING (signal_id)
-             WHERE v.tag = %s AND v.key = %s AND v.is_current AND m.time = %s"""
-    r = await ln.until(lambda: ln.one(sql, "PLC", "kpi_goed_count", minute))
-    check("minuutrij kpi_goed_count", bool(r))
-    if r:
-        mn, mx, last, avg, n = r
-        check("~1 meting per seconde", 55 <= n <= 61, f"samples {n}")
+    good_after = await ln.read("GVL_KPI.udGoed")
+
+    def minute_row(tag, key):
+        return ln.one(
+            "SELECT m.min, m.max, m.last, m.avg, m.samples FROM measurement_1m m JOIN v_signal v USING (signal_id)"
+            " WHERE v.tag = %s AND v.key = %s AND v.is_current AND m.time = %s",
+            tag,
+            key,
+            minute,
+        )
+
+    row = await ln.until(lambda: minute_row("PLC", "kpi_goed_count"))
+    check("minuutrij kpi_goed_count", bool(row))
+    if row:
+        low, high, last, _, samples = row
+        check("~1 meting per seconde", 55 <= samples <= 61, f"samples {samples}")
         check(
             "tellerstand binnen de minuut",
-            g_before <= mn <= mx == last <= g_after,
-            f"PLC {g_before}..{g_after}, rij min {mn} max {mx} last {last}",
+            good_before <= low <= high == last <= good_after,
+            f"PLC {good_before}..{good_after}, rij min {low} max {high} last {last}",
         )
-    r = ln.one(sql, "PLC", "kpi_gepland", minute)
-    check("binair signaal: avg = deel van de minuut", bool(r) and r[3] == 1.0)
-    r = ln.one(sql, "VFD1", "current_a", minute)
-    check("analoge waarde VFD1 motorstroom", bool(r) and r[0] <= r[3] <= r[1])
-    n = ln.one("SELECT count(DISTINCT signal_id) FROM measurement_1m WHERE time = %s", minute)[0]
-    expected = ln.one(
+    row = minute_row("PLC", "kpi_gepland")
+    check("binair signaal: avg = deel van de minuut", bool(row) and row[3] == 1.0)
+    row = minute_row("VFD1", "current_a")
+    check("analoge waarde VFD1 motorstroom", bool(row) and row[0] <= row[3] <= row[1])
+
+    written = ln.count("SELECT count(DISTINCT signal_id) FROM measurement_1m WHERE time = %s", minute)
+    expected = ln.count(
         "SELECT count(*) FROM signal s JOIN device d ON d.id = s.device_id "
         "WHERE s.source = 'opcua' AND d.removed_at IS NULL"
-    )[0]
-    check("alle OPC UA-signalen in de minuut", n == expected, f"{n} van {expected}")
-
-    print(f"Testdata vanaf {t_start:%H:%M:%S} in de lijndatabase.", flush=True)
+    )
+    check("alle OPC UA-signalen in de minuut", written == expected, f"{written} van {expected}")
 
 
 async def main():
