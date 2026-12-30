@@ -1,9 +1,7 @@
-# Stijl- en foutcontrole voor alle Python in de repo:  ruff format . && ruff check .
 line-length = 120
 target-version = "py312"
 src = ["simulator", "plc-emulator"]  # eigen modules, voor de volgorde van de imports
 
 [lint]
 select = ["E", "F", "W", "I", "B", "UP", "SIM", "C90"]
-# B905: zip() zonder strict is op een paar plekken bewust (rijen naast hun opvolger leggen)
 ignore = ["B905"]

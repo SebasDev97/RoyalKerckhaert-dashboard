@@ -1,3 +1,2 @@
 asyncua==2.2.0
-# alleen voor test/koppeling_test.py
 psycopg[binary]>=3.2,<4
