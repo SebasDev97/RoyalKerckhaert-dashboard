@@ -250,7 +250,9 @@ vooraan, zonder verdere extensie). Er staat een voorbeeld in de map: `.env.examp
 | `OPCUA_SECURITY_MODE=` en `OPCUA_SECURITY_POLICY=` | laten staan op `None`, tenzij de PLC-programmeur iets anders zegt |
 | `OPCUA_USER=` en `OPCUA_PASSWORD=` | leeg laten, tenzij de PLC-programmeur een gebruiker heeft aangemaakt |
 
-4. Sla op met **Ctrl + S** en sluit Kladblok.
+4. Gebruik in de wachtwoorden alleen letters, cijfers, `-` en `_`. Vul ze **allemaal** in: anders start de
+   lijnmodus niet.
+5. Sla op met **Ctrl + S** en sluit Kladblok.
 
 > **Bewaar de wachtwoorden op een veilige plek.** De databasewachtwoorden werken alleen als je ze invult
 > **vóórdat** je de lijnmodus voor het eerst start. Later aanpassen kan alleen met hulp van een technicus.
@@ -258,6 +260,14 @@ vooraan, zonder verdere extensie). Er staat een voorbeeld in de map: `.env.examp
 > **Gebruik Kladblok**, niet Word of WordPad: die voegen opmaak toe en dan werkt het bestand niet meer.
 
 ### 8.3 Lijnmodus starten
+
+Maak eerst de opslag voor de database aan. Dit hoeft maar **één keer**:
+
+```
+docker volume create kerckhaert-lijn_db-data
+```
+
+Start daarna de lijnmodus:
 
 ```
 docker compose up -d --build
@@ -271,7 +281,8 @@ simulator). De eerste keer duurt dit een paar minuten.
 1. Open **http://localhost:3000** en log in met `admin` en het `GRAFANA_ADMIN_PASSWORD` uit stap 8.2.
    De dashboards beginnen **leeg** en vullen zich vanaf nu met echte gegevens. Na een paar minuten zie
    je de eerste waarden.
-2. Open de Node-RED-editor op **http://localhost:1880** (gebruiker `admin`, wachtwoord
+2. Open de Node-RED-editor op **http://localhost:1880**, op de computer waarop het dashboard draait (dit werkt
+   niet vanaf een andere computer) (gebruiker `admin`, wachtwoord
    `NODERED_ADMIN_PASSWORD`). Onder het blok **OPC UA lezen** hoort een **groen** bolletje te staan met
    *verbonden*.
    - **Rood** (*geen verbinding*): het adres van de PLC klopt niet, of de PLC is niet bereikbaar via het
@@ -301,7 +312,9 @@ docker compose up -d
 | *'docker' wordt niet herkend als een interne of externe opdracht* | Docker Desktop is niet geïnstalleerd of nog niet gestart. Start Docker Desktop, wacht op **Engine running**, sluit het opdrachtvenster en open een nieuw. |
 | *Cannot connect to the Docker daemon* of *error during connect* | Docker Desktop draait niet. Start het en wacht tot het klaar is. |
 | *no configuration file provided* | Het opdrachtvenster staat niet in de projectmap. Open het opnieuw zoals in stap 4. |
-| *port is already allocated* / *address already in use* | Een ander programma gebruikt poort 3000, 5432 of 1880. Vaak draait de demo nog terwijl je de lijnmodus start (of andersom): stop die eerst (stap 8.1). Anders: herstart de computer en probeer opnieuw. |
+| *port is already allocated* / *address already in use* | Een ander programma gebruikt poort 3000, 5433 of 1880. Vaak draait de demo nog terwijl je de lijnmodus start (of andersom): stop die eerst (stap 8.1). Anders: herstart de computer en probeer opnieuw. |
+| *required variable … is missing a value* | In `.env` is een wachtwoord niet ingevuld. De melding noemt welk (stap 8.2). |
+| *external volume "kerckhaert-lijn_db-data" not found* | De opslag voor de database is nog niet aangemaakt (stap 8.3). |
 | http://localhost:3000 opent niet | Wacht een minuut na het starten. Controleer met `docker compose ps` of alles op *running* staat. |
 | Dashboard is leeg (demomodus) | Kijk of de periode rechtsboven goed staat, bijvoorbeeld *Last 24 hours*. Direct na de eerste start kan het een minuut duren. |
 | Dashboard is leeg (lijnmodus) | Kijk in Node-RED of de verbinding met de PLC groen is (stap 8.4). |

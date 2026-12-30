@@ -1,7 +1,7 @@
 """
 PLC-emulator: een OPC UA-server met dezelfde variabelen en NodeIds als de PLC
 (GVL_KPI, GVL_Dashboard, GVL_VFD1/2, zie plc/). Bedoeld om de Node-RED-koppeling te
-testen zonder echte PLC; draait alleen in de lijnmodus met --profile emulator.
+testen zonder echte PLC; draait alleen in de lijnmodus met test/emulator.env.
 
   * NodeIds zoals CODESYS ze aanbiedt: ns=4;s=|var|HX.Application.<GVL>.<variabele>
     (dezelfde placeholders als in de database: signal.address en plc_node).

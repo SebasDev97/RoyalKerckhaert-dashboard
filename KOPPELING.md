@@ -18,21 +18,28 @@ dezelfde tabellen als de simulator. De dashboards merken het verschil niet.
 **Wat er nog niet in zit:** de IO-Link master (AL1306: OGD550, EB80 en IO-Link-events) en de
 kalibratiegegevens. Zonder IO-Link master blijven de OGD550/EB80-panelen leeg; de rest werkt.
 
-## 1. Twee modi
+## 1. Drie modi
 
 | Modus | Starten | Database |
 |---|---|---|
 | **Demo** (simulator) | `docker compose up -d` | `kerckhaert-dashboard2_db-data` |
 | **Lijn** (Node-RED + PLC) | `docker compose -f docker-compose.yml -f docker-compose.lijn.yml up -d --build` | `kerckhaert-lijn_db-data` (eigen, begint leeg) |
-| **Lijn met emulator** | idem + `--profile emulator` | idem |
+| **Lijn met emulator** | `docker compose --env-file test/emulator.env up -d --build` | `kerckhaert-emulator_db-data` (alleen testgegevens) |
 
 - De lijnmodus heeft een eigen projectnaam (`kerckhaert-lijn`): eigen containers en een eigen database.
   De simulator draait daar nooit, dus de twee schrijven nooit door elkaar.
-- Beide gebruiken poort 5432 en 3000: **stop eerst de demo** (`docker compose stop`; de data blijft).
+- **Eenmalig, vóór de eerste start:** `docker volume create kerckhaert-lijn_db-data`. De database staat los van
+  Compose, zodat `docker compose down -v` hem niet kan wissen. De Grafana-instellingen en het clientcertificaat
+  van Node-RED wist `down -v` wel. De database echt wissen: `docker compose down` en daarna
+  `docker volume rm kerckhaert-lijn_db-data`.
+- Alle modi gebruiken poort 3000 en 5433: **stop eerst de demo** (`docker compose stop`; de data blijft).
+- Alleen Grafana (poort 3000) is vanuit het netwerk bereikbaar. De database (`localhost:5433`) en de
+  Node-RED-editor (`localhost:1880`) alleen vanaf de server zelf.
 - Op de lijnserver: zet in `.env` `COMPOSE_PATH_SEPARATOR=;` en
   `COMPOSE_FILE=docker-compose.yml;docker-compose.lijn.yml`, dan is een gewone `docker compose up -d` de
   lijnmodus (de puntkomma werkt op Windows, macOS en Linux).
-- Node-RED-editor: **http://\<server\>:1880**, gebruiker `admin`, wachtwoord `NODERED_ADMIN_PASSWORD`.
+- Node-RED-editor: **http://localhost:1880** op de server, gebruiker `admin`, wachtwoord `NODERED_ADMIN_PASSWORD`.
+  Vanaf een andere computer via een SSH-tunnel: `ssh -L 1880:localhost:1880 <gebruiker>@<server>`.
 
 ## 2. Instellingen (`.env`)
 
@@ -42,12 +49,15 @@ kalibratiegegevens. Zonder IO-Link master blijven de OGD550/EB80-panelen leeg; d
 | `OPCUA_SECURITY_MODE` | `None` | `None`, `Sign` of `SignAndEncrypt` |
 | `OPCUA_SECURITY_POLICY` | `None` | bijv. `Basic256Sha256` (bij `Sign`/`SignAndEncrypt`) |
 | `OPCUA_USER` / `OPCUA_PASSWORD` | leeg = anoniem | gebruiker uit het gebruikersbeheer van de PLC |
-| `KOPPELING_DB_PASSWORD` | `koppeling_schrijven` | wachtwoord van databasegebruiker `koppeling` |
-| `NODERED_ADMIN_PASSWORD` | `admin` | wachtwoord van de Node-RED-editor |
-| `NODERED_CREDENTIAL_SECRET` | `kerckhaert-koppeling` | sleutel voor credentials die je eventueel in de editor invult |
+| `POSTGRES_PASSWORD` | verplicht | wachtwoord van de databasebeheerder |
+| `GRAFANA_DB_PASSWORD` | verplicht | wachtwoord van databasegebruiker `grafana_reader` (alleen lezen) |
+| `KOPPELING_DB_PASSWORD` | verplicht | wachtwoord van databasegebruiker `koppeling` |
+| `GRAFANA_ADMIN_PASSWORD` | verplicht | wachtwoord van `admin` in Grafana |
+| `NODERED_ADMIN_PASSWORD` | verplicht | wachtwoord van de Node-RED-editor |
+| `NODERED_CREDENTIAL_SECRET` | verplicht | sleutel voor credentials die je eventueel in de editor invult |
 
-Zet voor gebruik op de lijn alle wachtwoorden in `.env` (zie `.env.example`). `KOPPELING_DB_PASSWORD`
-werkt alleen bij het aanmaken van de database; later wijzigen: `ALTER ROLE koppeling PASSWORD '…'`.
+Zet alle wachtwoorden in `.env` (zie `.env.example`); ontbreekt er een, dan start de lijnmodus niet. De drie
+databasewachtwoorden werken alleen bij het aanmaken van de database; later wijzigen: `ALTER ROLE koppeling PASSWORD '…'`.
 
 ## 3. In bedrijf nemen met de echte PLC
 
@@ -148,10 +158,15 @@ begint vlak voor de overloop van 32 bit, zodat die situatie meteen getest wordt.
 
 ```bash
 docker compose stop     # demo stoppen (poorten vrij)
-docker compose -f docker-compose.yml -f docker-compose.lijn.yml --profile emulator up -d --build
-docker compose -f docker-compose.yml -f docker-compose.lijn.yml --profile emulator \
+docker volume create kerckhaert-emulator_db-data      # eenmalig
+docker compose --env-file test/emulator.env up -d --build
+docker compose --env-file test/emulator.env \
     run --rm -v "$PWD":/repo -w /repo plc-emulator python test/koppeling_test.py
+docker compose --env-file test/emulator.env down      # klaar; daarna kan de demo weer aan
 ```
+
+`test/emulator.env` bevat testwachtwoorden en een eigen projectnaam (`kerckhaert-emulator`) met een eigen
+database, zodat testgegevens nooit bij die van de echte lijn komen.
 
 `test/koppeling_test.py` zet de emulator op handmatig en controleert in ongeveer 2 minuten: statuswissels,
 onbekende status- en productcodes, het aantal en de tijdstippen van cycli, alarmen openen en sluiten, twee

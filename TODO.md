@@ -35,21 +35,22 @@ overdracht juist zwaarder.
 ### Uitrollen
 - [ ] Images vooraf bouwen en meeleveren (`docker save` / `docker load`, of een registry), zodat er op de server niets gebouwd of gedownload hoeft te worden.
 - [ ] Tijdsynchronisatie (NTP) op PLC en server instellen.
-- [ ] Het databasevolume in de lijnmodus `external: true` maken. Nu wist `docker compose down -v` (staat in `setup.md` en de README als demo-reset) ook de echte database als de lijnmodus in `.env` aanstaat.
+- [x] Het databasevolume in de lijnmodus staat los van Compose (`external: true`): `docker compose down -v` wist de echte database niet meer. Eenmalig aanmaken met `docker volume create kerckhaert-lijn_db-data`.
+- [x] De PLC-emulator heeft een eigen project en database (`test/emulator.env`), los van de echte lijn.
 
 ### Beveiliging
-- [ ] Geen standaardwachtwoorden in de lijnmodus: in `docker-compose.lijn.yml` `${VAR:?niet ingesteld}` gebruiken voor alle wachtwoorden (ook die van `timescaledb` en `grafana`), zodat starten zonder ingevulde `.env` mislukt. De demo blijft zonder `.env` werken.
-- [ ] Poort `5432` (Postgres) en `1880` (Node-RED-editor) alleen op `127.0.0.1` openzetten, of helemaal weghalen. Niet vertrouwen op `ufw`: poorten die Docker openzet, kunnen daar omheen gaan.
+- [x] Geen standaardwachtwoorden in de lijnmodus: zonder ingevulde `.env` start hij niet. De demo werkt nog zonder `.env`.
+- [x] Postgres (nu poort `5433`), de Node-RED-editor (`1880`) en de emulator (`4840`) alleen op `127.0.0.1`. Grafana (`3000`) staat als enige open. Niet vertrouwen op `ufw`: poorten die Docker openzet, kunnen daar omheen gaan.
 - [ ] PLC alleen-lezen: in de PLC zelf afdwingen (Symbol Configuration en OPC UA-gebruiker), zodat niets op de server naar de machine kan schrijven.
-- [ ] `statement_timeout` en een maximumaantal verbindingen instellen voor `grafana_reader` (`04_grafana_user.sh`). Via Grafana kan iedereen zonder inloggen eigen SQL uitvoeren (alleen lezen); één zware query kan de database vertragen.
-- [ ] Anonieme Grafana-toegang: akkoord vragen aan Kerckhaert (iedereen in het netwerk ziet alle dashboards, ook R&D).
+- [x] `statement_timeout` (30 s) en maximaal 20 verbindingen voor `grafana_reader` (`04_grafana_user.sh`).
+- [ ] Anonieme Grafana-toegang: akkoord vragen aan Kerckhaert. Iedereen in het netwerk ziet alle dashboards (ook R&D) en kan via Grafana eigen SQL uitvoeren. Dat is alleen lezen, maar wie het bewust doet kan de `statement_timeout` uitzetten en de database vertragen.
 - [ ] OPC UA: `None` is acceptabel als het PLC-netwerk gescheiden is. Zo niet: minimaal `Sign`, en het PLC-certificaat vastleggen i.p.v. `automaticallyAcceptUnknownCertificate: true`.
 - [ ] Datasource `timescale-test` niet provisionen in productie.
 - [ ] Optioneel: HTTPS voor Grafana.
 
 ### Versies
 - [x] Grafana 12.0.0 upgraden naar 12.4.18 (30-12-2026). 12.4 krijgt updates tot mei 2027; daarna opnieuw upgraden.
-- [ ] `timescale/timescaledb:latest-pg16` vervangen door een exacte versie (net als Grafana en Node-RED).
+- [x] TimescaleDB vastgezet op `2.31.0-pg16`.
 
 ## 2. Gegevens veiligstellen
 

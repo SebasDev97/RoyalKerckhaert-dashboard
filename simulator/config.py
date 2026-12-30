@@ -6,7 +6,7 @@ from datetime import timedelta
 from zoneinfo import ZoneInfo
 
 TZ = ZoneInfo("Europe/Amsterdam")
-DB_URL = os.environ.get("DATABASE_URL", "postgresql://postgres:postgres@localhost:5432/lijn")
+DB_URL = os.environ.get("DATABASE_URL", "postgresql://postgres:lijn_admin@localhost:5433/lijn")
 HISTORY_DAYS = float(os.environ.get("HISTORY_DAYS", "14"))
 LIVE = os.environ.get("LIVE", "1") == "1"
 LIVE_IGNORE_SCHEDULE = os.environ.get("LIVE_IGNORE_SCHEDULE", "1") == "1"

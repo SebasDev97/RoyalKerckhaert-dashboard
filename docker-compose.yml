@@ -5,7 +5,7 @@
 
 services:
   timescaledb:
-    image: timescale/timescaledb:latest-pg16
+    image: timescale/timescaledb:2.31.0-pg16
     restart: unless-stopped
     environment:
       POSTGRES_DB: lijn
@@ -25,7 +25,9 @@ services:
       - ./db/init/06_koppeling.sql:/docker-entrypoint-initdb.d/06_koppeling.sql:ro
       - ./db/init/07_koppeling_user.sh:/docker-entrypoint-initdb.d/07_koppeling_user.sh:ro
     ports:
-      - "5432:5432"   # optioneel: voor pgAdmin / DBeaver
+      # alleen vanaf deze computer (pgAdmin / DBeaver), niet vanuit het netwerk
+      # 5433, zodat het niet botst met een PostgreSQL die al op de computer staat
+      - "127.0.0.1:5433:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -h localhost -U postgres -d lijn"]
       interval: 5s

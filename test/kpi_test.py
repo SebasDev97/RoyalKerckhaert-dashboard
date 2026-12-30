@@ -40,7 +40,7 @@ import psycopg
 REPO = Path(__file__).resolve().parent.parent
 TZ = ZoneInfo("Europe/Amsterdam")
 TEST_DB = os.environ.get("TEST_DB", "lijn_test")
-_db_url = os.environ.get("DATABASE_URL", "postgresql://postgres:lijn_admin@localhost:5432/lijn")
+_db_url = os.environ.get("DATABASE_URL", "postgresql://postgres:lijn_admin@localhost:5433/lijn")
 ADMIN_URL = os.environ.get("TEST_ADMIN_URL", _db_url.rsplit("/", 1)[0] + "/postgres")
 TEST_URL = ADMIN_URL.rsplit("/", 1)[0] + "/" + TEST_DB
 GRAFANA_URL = os.environ.get("GRAFANA_URL", "http://grafana:3000")

@@ -38,6 +38,7 @@ docker compose up -d
 - Open **http://localhost:3000**, inloggen met `admin` / `admin`.
 - De dashboards staan in de map **Kerckhaert lijn**. Het operatordashboard is de startpagina.
 - Alles wissen en opnieuw beginnen: `docker compose down -v` en daarna weer `up -d`.
+- De database is alleen vanaf deze computer bereikbaar, op `localhost:5433`.
 - Echte lijn in plaats van de simulator: zie [KOPPELING.md](KOPPELING.md) (lijnmodus met Node-RED, editor op poort 1880).
 
 ### Op het Exor-paneel (eX710)
@@ -223,7 +224,7 @@ tijd om het resultaat met eigen ogen te controleren. De lijndatabase wordt niet 
    - variabelen vrijgeven via *Symbol Configuration* en de OPC UA-server aanzetten;
    - starten in de **lijnmodus**: `docker compose -f docker-compose.yml -f docker-compose.lijn.yml up -d --build`, met `OPCUA_ENDPOINT` in `.env`.
      De lijnmodus draait Node-RED in plaats van de simulator, met een eigen, lege database.
-   - Zonder PLC testen kan met de PLC-emulator (`--profile emulator`) en `test/koppeling_test.py`.
+   - Zonder PLC testen kan met de PLC-emulator (`--env-file test/emulator.env`) en `test/koppeling_test.py`.
 3. **IO-Link master AL1306 (nog te doen):** de IoT-poort op het netwerk aansluiten. Cyclische procesdata gaat via MQTT (of REST-polling); de EB80-tellers en de parameters lees je acyclisch uit via de IoT Core REST API. IO-Link-events kunnen via de master worden doorgegeven. Dit komt als extra flow in Node-RED en schrijft naar `measurement_1m`, `device_event` en `parameter_change`.
 4. **Kalibratie (nog te doen):** de kalibratiepogingen en -waarden uit de PLC naar `calibration*`.
 
@@ -232,6 +233,5 @@ tijd om het resultaat met eigen ogen te controleren. De lijndatabase wordt niet 
 - Grafana is alleen-lezen. Invoer door de operator (bijvoorbeeld de reden van een stop) moet via het Exor-paneel of de PLC.
 - Dashboards die je in Grafana aanpast, worden in Grafana opgeslagen. Exporteer ze als JSON naar `grafana/dashboards/`
   om ze in versiebeheer te houden.
-- Wachtwoorden staan als standaardwaarden in `docker-compose.yml` en `docker-compose.lijn.yml`. Zet voor gebruik op de lijn
-  een `.env`-bestand neer (kopieer `.env.example`) met `POSTGRES_PASSWORD`, `GRAFANA_DB_PASSWORD`, `KOPPELING_DB_PASSWORD`,
-  `GRAFANA_ADMIN_PASSWORD`, `NODERED_ADMIN_PASSWORD` en `NODERED_CREDENTIAL_SECRET`.
+- De demo gebruikt standaardwachtwoorden uit `docker-compose.yml`. De lijnmodus start alleen met eigen wachtwoorden in een
+  `.env`-bestand (kopieer `.env.example`).

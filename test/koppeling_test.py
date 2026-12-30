@@ -4,8 +4,9 @@ PLC-emulator in plaats van de echte PLC.
 
 Draaien (vanuit de repo, terwijl de lijnmodus met emulator draait):
 
-    docker compose -f docker-compose.yml -f docker-compose.lijn.yml --profile emulator up -d --build
-    docker compose -f docker-compose.yml -f docker-compose.lijn.yml --profile emulator \\
+    docker volume create kerckhaert-emulator_db-data      # eenmalig
+    docker compose --env-file test/emulator.env up -d --build
+    docker compose --env-file test/emulator.env \\
         run --rm -v "$PWD":/repo -w /repo plc-emulator python test/koppeling_test.py
 
 De test zet de emulator op handmatig, stuurt status, product, alarmen en gereedschapswissels
@@ -13,8 +14,8 @@ via OPC UA (zoals de PLC dat zou doen) en controleert wat Node-RED in de databas
 gaat de emulator weer op automatisch. Duur: ongeveer 2 minuten (wacht op een volle minuut
 meetwaarden).
 
-Schrijft in de database van de lijnmodus. Weigert te draaien als de OPC UA-server geen emulator
-is, dus nooit tegen de echte PLC.
+Schrijft in de database van de emulator (eigen project, los van de echte lijn). Weigert te draaien
+als de OPC UA-server geen emulator is, dus nooit tegen de echte PLC.
 
 Omgeving: EMULATOR_URL (opc.tcp://plc-emulator:4840/), DATABASE_URL (zie docker-compose.lijn.yml).
 """

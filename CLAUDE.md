@@ -16,17 +16,18 @@ docker compose down -v && docker compose up -d   # wipe all data and re-run DB i
 docker compose logs -f simulator     # watch history generation / live simulation
 docker compose up -d --build simulator   # after editing simulator/*.py
 ruff format . && ruff check .        # Python style (ruff.toml)
-psql postgresql://postgres:lijn_admin@localhost:5432/lijn   # query the DB directly
+psql postgresql://postgres:lijn_admin@localhost:5433/lijn   # query the DB directly (localhost only)
 docker compose run --rm -v "$PWD":/repo -w /repo simulator python test/kpi_test.py   # KPI test (separate DB lijn_test)
 
-# line mode: Node-RED reads the PLC instead of the simulator (own project 'kerckhaert-lijn', own DB volume;
-# same ports, so `docker compose stop` the demo first). Editor on :1880 (admin/admin).
-docker compose -f docker-compose.yml -f docker-compose.lijn.yml --profile emulator up -d --build
-docker compose -f docker-compose.yml -f docker-compose.lijn.yml --profile emulator \
+# line mode with the PLC emulator (own project 'kerckhaert-emulator', own DB volume, test passwords in
+# test/emulator.env; same ports, so `docker compose stop` the demo first). Editor on localhost:1880 (admin/test_admin).
+docker volume create kerckhaert-emulator_db-data   # once; to reset: `down`, then `docker volume rm` it
+docker compose --env-file test/emulator.env up -d --build
+docker compose --env-file test/emulator.env \
     run --rm -v "$PWD":/repo -w /repo plc-emulator python test/koppeling_test.py   # ~2 min, emulator only
 ```
 
-- `db/init/*` only runs on an **empty** `db-data` volume. Any schema/seed change requires `down -v`.
+- `db/init/*` only runs on an **empty** `db-data` volume. Any schema/seed change requires `down -v` (demo) or removing the external volume (line mode, where `down -v` deliberately keeps the DB).
 - Dashboard JSON in `grafana/dashboards/` is file-provisioned and reloaded every 30 s; no restart needed. UI edits are allowed but are stored in Grafana only. Export them back to JSON to keep them in git.
 - Running the simulator outside Docker: set `DATABASE_URL`; `LIVE=0` generates history and exits; `SEED` makes runs reproducible.
 
@@ -60,4 +61,4 @@ docker compose -f docker-compose.yml -f docker-compose.lijn.yml --profile emulat
 - Node-RED flows live in `nodered/flows/flows.json`, bind-mounted, so a Deploy in the editor rewrites that file (commit it). The image passes `$FLOWS` on the command line, which overrides `flowFile` in `settings.js`; that's why compose sets `FLOWS`. Function code runs as an async function (top-level `await` works), but the "On Stop" (`finalize`) code does not support `await`. Extra npm modules go in `nodered/package.json` and are exposed to functions via `functionGlobalContext` in `settings.js` (offline, no runtime npm). The shared helper `warnEvery` (rate-limited warnings) lives there too; `settings.js` is only read at startup, so restart Node-RED after changing it.
 - The postgres node (`node-red-contrib-postgresql`) takes credentials from env via `userFieldType/passwordFieldType: 'env'` plus `userEnv/passwordEnv`. Don't put `user`/`password` in flows.json.
 - The README references `docs/datamodel_erd.png/.svg`, but there is no `docs/` directory in the repo.
-- Passwords default in `docker-compose.yml` / `docker-compose.lijn.yml`; production overrides go in `.env` (see `.env.example`, which also holds the `OPCUA_*` settings).
+- Passwords default in `docker-compose.yml` for the demo only; line mode requires all of them (`${VAR:?}`) from `.env` (see `.env.example`, which also holds the `OPCUA_*` settings). Only Grafana (3000) is published on the network; Postgres (host port 5433), Node-RED and the emulator bind to 127.0.0.1.
