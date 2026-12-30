@@ -126,6 +126,11 @@
                   "color": "#6e6e6e",
                   "index": 5,
                   "text": "UIT"
+                },
+                "GEEN VERBINDING": {
+                  "color": "yellow",
+                  "index": 6,
+                  "text": "GEEN VERBINDING"
                 }
               }
             }
@@ -471,7 +476,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT d.code AS \"Code\", d.message AS \"Melding\", d.action AS \"Wat te doen\", a.start_time AS \"Sinds\"\nFROM alarm a JOIN alarm_def d USING (code)\nWHERE a.end_time IS NULL\nUNION ALL\nSELECT '', 'Geen actieve storingen', '', NULL\nWHERE NOT EXISTS (SELECT 1 FROM alarm WHERE end_time IS NULL)\nORDER BY 4 DESC NULLS LAST"
+          "rawSql": "WITH verbinding AS (   -- rij als de verbinding met de machine nu weg is\n  SELECT time FROM (SELECT time, state FROM machine_state ORDER BY time DESC LIMIT 1) s\n  WHERE state = 'GEEN VERBINDING'\n)\nSELECT '' AS \"Code\", 'Geen verbinding met de machine' AS \"Melding\",\n       'Dit scherm is niet actueel. Meld het bij de TD.' AS \"Wat te doen\", time AS \"Sinds\"\nFROM verbinding\nUNION ALL\nSELECT d.code, d.message, d.action, a.start_time\nFROM alarm a JOIN alarm_def d USING (code)\nWHERE a.end_time IS NULL\nUNION ALL\nSELECT '', 'Geen actieve storingen', '', NULL\nWHERE NOT EXISTS (SELECT 1 FROM alarm WHERE end_time IS NULL) AND NOT EXISTS (SELECT 1 FROM verbinding)\nORDER BY 4 DESC NULLS LAST"
         }
       ],
       "fieldConfig": {
@@ -940,6 +945,11 @@
                   "color": "#6e6e6e",
                   "index": 5,
                   "text": "UIT"
+                },
+                "GEEN VERBINDING": {
+                  "color": "yellow",
+                  "index": 6,
+                  "text": "GEEN VERBINDING"
                 }
               }
             }

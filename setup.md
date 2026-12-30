@@ -317,6 +317,7 @@ docker compose up -d
 | *external volume "kerckhaert-lijn_db-data" not found* | De opslag voor de database is nog niet aangemaakt (stap 8.3). |
 | http://localhost:3000 opent niet | Wacht een minuut na het starten. Controleer met `docker compose ps` of alles op *running* staat. |
 | Dashboard is leeg (demomodus) | Kijk of de periode rechtsboven goed staat, bijvoorbeeld *Last 24 hours*. Direct na de eerste start kan het een minuut duren. |
+| Machinestatus is *GEEN VERBINDING* | Er komen geen gegevens binnen. Staat de PLC aan? Kijk daarna in Node-RED (stap 8.4). In de demo: kijk met `docker compose ps` of *simulator* draait. |
 | Dashboard is leeg (lijnmodus) | Kijk in Node-RED of de verbinding met de PLC groen is (stap 8.4). |
 | Wachtwoord van Grafana vergeten | Vraag een technicus. In de demo kun je ook alles wissen en opnieuw beginnen (hoofdstuk 7). |
 | Andere computer of Exor-paneel kan het dashboard niet openen | Controleer het IP-adres en of beide apparaten in hetzelfde netwerk zitten. De Windows-firewall kan poort 3000 blokkeren: vraag de IT-afdeling deze open te zetten. |

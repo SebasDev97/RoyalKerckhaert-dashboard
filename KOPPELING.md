@@ -119,8 +119,8 @@ Een alarm toevoegen: een rij in `alarm_def` met een vrije `plc_index`, en in `PR
 | Gegeven | PLC | Node-RED | Tabel |
 |---|---|---|---|
 | Meetwaarden | elke variabele uit `signal` | elke s lezen (of volgens `read_interval_ms`), per minuut min/gem/max/laatste/aantal | `measurement_1m` |
-| Machinestatus | `iStatus`, `sProduct` | rij bij elke wissel van status of product; onbekend product → leeg (met waarschuwing) | `machine_state` |
-| Alarmen | `axAlarm[1..64]` | bit aan → rij; bit uit → `end_time` | `alarm` |
+| Machinestatus | `iStatus`, `sProduct` | bij elke wissel en verder elke minuut doorgeven; de database schrijft alleen een rij als er iets veranderd is; onbekend product → leeg (met waarschuwing) | `machine_state` |
+| Alarmen | `axAlarm[1..64]` | lijst met actieve alarmen doorgeven, net als de status; bit aan → rij; bit uit → `end_time` | `alarm` |
 | Cycli | ringbuffer van 32 slagen | nieuwe plekken sinds de vorige keer; tijdstip uit de PLC-milliseconden | `cycle` |
 | Gereedschapswissel | `audGereedschapWissel[i]` stijgt | `fn_replace_device()`, daarna configuratie opnieuw laden | `device`, `maintenance_log` |
 
@@ -129,6 +129,14 @@ Een alarm toevoegen: een rij in `alarm_def` met een vrije `plc_index`, en in `PR
 - **Schrijfwachtrij.** Alle queries gaan één voor één en in volgorde naar de database. Is de database weg,
   dan wachten ze in het geheugen en worden ze later geschreven (getest: 45 s zonder database, geen cyclus
   of minuut verloren). Een query die zelf fout is, wordt na 3 pogingen overgeslagen en gemeld.
+- **Geen dubbele rijen.** Schrijven gaat via databasefuncties (`fn_koppeling_write_…` in `06_koppeling.sql`) die
+  bekende rijen overslaan. Een query die na een verbindingsfout opnieuw verstuurd wordt, kan dus geen kwaad.
+- **Verbinding weg.** Komen er 2 minuten lang geen gegevens (PLC uit, netwerk of Node-RED weg), dan zet de database
+  zelf de status `GEEN VERBINDING`, vanaf het laatste contact. Een taak in TimescaleDB controleert dat elke minuut
+  (`fn_connection_job`). Het operatordashboard toont dan een melding, de tijd telt niet mee in de beschikbaarheid en
+  open alarmen eindigen bij het laatste contact. Na 5 minuten gaat de alert "Geen gegevens uit de PLC" af. Is er weer
+  verbinding, dan komt vanzelf de echte status terug. De grenzen staan in `kpi_setting` (`verbinding_weg_min`,
+  `geen_data_alarm_min`).
 - **Na een herstart** gaat Node-RED verder vanaf de laatste stand in de database: geen dubbele statusrij,
   open alarmen die in de PLC niet meer actief zijn worden afgesloten, en een gereedschapswissel die
   gebeurde terwijl Node-RED uit stond wordt alsnog geregistreerd.
@@ -181,7 +189,7 @@ emulator. Je kunt ook met UaExpert naar `opc.tcp://localhost:4840` en zelf waard
   verliezen niets: de volgende minuut bevat de hele toename.
 - De **schrijfwachtrij staat in het geheugen**: valt de database weg en wordt Node-RED daarna herstart, dan
   is wat nog in de wachtrij stond weg.
-- Is de **PLC onbereikbaar**, dan blijft de laatste status staan (Node-RED weet niet of de machine uit is).
-  In de editor staat dan rood "geen verbinding".
+- Zonder verbinding worden er **geen cycli** vastgelegd: de productie van de dienst op het operatordashboard mist die
+  stuks. De KPI's op Productie en Onderhoud missen niets, want de PLC telt zelf door.
 - Meer dan 32 slagen tussen twee keer lezen (Node-RED meer dan ~75 s geblokkeerd) gaat verloren, met een
   waarschuwing in de debug.

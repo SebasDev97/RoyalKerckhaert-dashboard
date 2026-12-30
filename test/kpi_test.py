@@ -47,7 +47,7 @@ GRAFANA_URL = os.environ.get("GRAFANA_URL", "http://grafana:3000")
 GRAFANA_LOGIN = f"{os.environ.get('GRAFANA_USER', 'admin')}:{os.environ.get('GRAFANA_PASSWORD', 'admin')}"
 GRAFANA_AUTH = "Basic " + base64.b64encode(GRAFANA_LOGIN.encode()).decode()
 GRAFANA_DS = os.environ.get("GRAFANA_DS", "timescale-test")
-INIT_FILES = ["01_schema.sql", "02_timescale.sql", "03_seed.sql", "05_kpi.sql"]
+INIT_FILES = ["01_schema.sql", "02_timescale.sql", "03_seed.sql", "05_kpi.sql", "06_koppeling.sql"]
 
 PRODUCT = "VOOR-0"
 MINUTES = 60  # lengte van het scenario
@@ -476,6 +476,54 @@ def test_sql_tool_life(e, c, value):
     check("SQL", "slagen oude STEMPEL tot de wissel (blijft bewaard)", e.strokes(e.t0, e.tool_change), old)
 
 
+def test_connection(e):
+    """Verbinding weg en opnieuw verstuurde queries (06_koppeling.sql); alles wordt teruggedraaid."""
+    with psycopg.connect(TEST_URL) as c:
+
+        def value(sql, *args):
+            return c.execute(sql, args).fetchone()[0]
+
+        def write_state(t):
+            c.execute("SELECT fn_koppeling_write_state(%s, 'PRODUCTIE', %s)", (t, PRODUCT))
+
+        def write_alarms(t, *codes):
+            c.execute("SELECT fn_koppeling_write_alarms(%s, %s::text[])", (t, list(codes)))
+
+        def compare(name, expected, sql, *args):
+            check("Verbinding", name, str(expected), str(value(sql, *args)))
+
+        states, alarms = "SELECT count(*) FROM machine_state", "SELECT count(*) FROM alarm"
+        before, soon, back = value(states), e.t1 + minutes(1), e.t1 + minutes(61)
+        compare("laatste contact = einde laatste minuut", True, "SELECT fn_last_contact() = %s", e.t1)
+        for _ in range(2):  # twee keer: opnieuw verstuurd
+            write_state(soon)
+            write_alarms(soon, "A310")
+        compare("zelfde status opnieuw -> geen extra rij", before, states)
+        compare("zelfde alarm opnieuw -> één rij", 1, alarms)
+
+        for _ in range(2):
+            write_state(back)
+            write_alarms(back, "A310")
+        gap = "SELECT string_agg(state || ' ' || time, ', ' ORDER BY time) FROM machine_state WHERE time >= %s"
+        expected = value("SELECT format('GEEN VERBINDING %%s, PRODUCTIE %%s', %s, %s)", e.t1, back)
+        compare("uur zonder gegevens -> GEEN VERBINDING vanaf laatste contact", expected, gap, e.t1)
+        ended = "SELECT count(*) FROM alarm WHERE start_time = %s AND end_time = %s"
+        compare("open alarm eindigt bij laatste contact", 1, ended, soon, soon)
+        compare("alarm nog actief -> nieuwe rij", 1, alarms + " WHERE start_time = %s AND end_time IS NULL", back)
+        compare("run loopt door", True, "SELECT start_time = %s FROM fn_run(0)", e.t0)
+        write_alarms(back + minutes(1))
+        compare("alarm weg -> gesloten", 0, alarms + " WHERE end_time IS NULL")
+
+        times = [back + timedelta(seconds=2.4 * i) for i in range(3)]
+        for n in (2, 3):  # tweede keer: twee bekende cycli en één nieuwe
+            c.execute(
+                "SELECT fn_koppeling_write_cycles(%s, %s, %s::real[], %s, %s)",
+                (times[:n], [PRODUCT] * n, [None, 2.4, 2.4][:n], [True] * n, [True] * n),
+            )
+        compare("zelfde cycli opnieuw -> alleen de nieuwe erbij", 3, "SELECT count(*) FROM cycle")
+        c.rollback()
+
+
 class Dashboard:
     """Voert de queries van de panels van één dashboard uit via Grafana en controleert de uitkomst."""
 
@@ -658,6 +706,7 @@ def main():
     print_scenario(e)
 
     test_sql(e)
+    test_connection(e)
     if GRAFANA_URL:
         try:
             test_production_dashboard(e)

@@ -136,7 +136,8 @@ CREATE TABLE product (
 
 CREATE TABLE machine_state (
     time     timestamptz NOT NULL,
-    state    text NOT NULL CHECK (state IN ('PRODUCTIE', 'STORING', 'STILSTAND', 'OMSTELLEN', 'KALIBRATIE', 'UIT')),
+    state    text NOT NULL CHECK (state IN ('PRODUCTIE', 'STORING', 'STILSTAND', 'OMSTELLEN', 'KALIBRATIE', 'UIT',
+                                            'GEEN VERBINDING')),  -- door de database zelf, zie 06_koppeling.sql
     product  text REFERENCES product(code)
 );
 CREATE INDEX ON machine_state (time DESC);

@@ -47,6 +47,7 @@ from storage import Buffer, Registry
 # tabellen waarvan de simulator zelf de id's uitdeelt
 ID_TABLES = ("alarm", "calibration", "calibration_attempt", "device_event")
 FLUSH_INTERVAL = timedelta(hours=6)  # tijdens het aanmaken van de historie
+STATE_INTERVAL = timedelta(minutes=1)  # live: status opnieuw doorgeven
 
 
 def log(text):
@@ -89,7 +90,9 @@ def resume(line):
     with line.conn.cursor() as cur:
         _restore_counters(cur, line)
         _restore_process(cur, line)
-        _close_open_records(cur, now)
+        cur.execute("SELECT least(%s, fn_last_contact())", (now,))
+        _close_open_records(cur, cur.fetchone()[0])
+        cur.execute("SELECT fn_mark_connection_gap(%s)", (now,))
         cur.execute("INSERT INTO machine_state VALUES (%s, 'UIT', %s)", (now, line.product))
     line.conn.commit()
     line.state = "UIT"
@@ -133,10 +136,12 @@ def _restore_process(cur, line):
     line.ogd_sp = float(row[0]) if row else cfg.SWITCHPOINT_START
 
 
-def _close_open_records(cur, now):
-    cur.execute("UPDATE alarm SET end_time = %s WHERE end_time IS NULL", (now,))
-    cur.execute("UPDATE device_event SET end_time = %s WHERE end_time IS NULL", (now,))
-    cur.execute("UPDATE calibration SET end_time = %s, first_time_right = false WHERE end_time IS NULL", (now,))
+def _close_open_records(cur, end):
+    """Wat nog openstond, eindigt bij het laatste contact: daarna is er niets meer gemeten."""
+    close = "UPDATE {} SET end_time = greatest(start_time, %s){} WHERE end_time IS NULL"
+    cur.execute(close.format("alarm", ""), (end,))
+    cur.execute(close.format("device_event", ""), (end,))
+    cur.execute(close.format("calibration", ", first_time_right = false"), (end,))
 
 
 # --------------------------------------------------------------------------
@@ -154,8 +159,15 @@ def generate_history(line, end):
             last_flush = t
     line.buf.flush(line.conn)
     log(f"Historie klaar in {time.time() - started:.0f} s")
+    remove_connection_gaps(line.conn)
     reset_sequences(line.conn)
     refresh_aggregates()
+
+
+def remove_connection_gaps(conn):
+    """Tijdens het aanmaken van historie lijkt het voor de database alsof de verbinding weg is."""
+    conn.execute("DELETE FROM machine_state WHERE state = 'GEEN VERBINDING'")
+    conn.commit()
 
 
 def reset_sequences(conn):
@@ -181,10 +193,16 @@ def refresh_aggregates():
 # --------------------------------------------------------------------------
 # Live
 # --------------------------------------------------------------------------
+def confirm_state(line, t):
+    """Status elke minuut bevestigen, zoals Node-RED: herstelt GEEN VERBINDING na bijv. slaapstand van de computer."""
+    line.conn.execute("SELECT fn_koppeling_write_state(%s, %s, %s)", (t, line.state, line.product))
+    line.conn.commit()
+
+
 def run_live(line):
     log(f"Live simulatie gestart (DEMO_EVENT_FACTOR={cfg.DEMO_EVENT_FACTOR:g})")
     line.live = True
-    last = datetime.now(UTC)
+    last = confirmed = datetime.now(UTC)
     while True:
         time.sleep(1.0 - (time.time() % 1.0))
         t = datetime.now(UTC)
@@ -192,6 +210,9 @@ def run_live(line):
         last = t
         try:
             line.buf.flush(line.conn)
+            if t - confirmed >= STATE_INTERVAL:
+                confirm_state(line, t)
+                confirmed = t
         except psycopg.Error as e:
             # bijv. dubbele minuutwaarde na een snelle herstart: batch overslaan i.p.v. blijven hangen
             log(f"Schrijffout, batch overgeslagen: {e}")

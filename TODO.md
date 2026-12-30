@@ -29,8 +29,10 @@ overdracht juist zwaarder.
 - [ ] IO-Link master (AL1306: OGD550, EB80) koppelen, of de panelen die daarvan afhangen verbergen in de lijnmodus: 7 op Technische dienst en 1 op R&D.
 - [ ] Kalibratiegegevens koppelen, of de kalibratiepanelen verbergen: 1 op Operator, 2 op Technische dienst en 10 op R&D. Zonder IO-Link en kalibratie blijven 11 van de 15 panelen op R&D leeg.
 - [ ] `db/init/03_seed.sql` controleren tegen de echte machine: apparaten, signalen, warn-/alarmgrenzen, `product.nominal_cycle_s`, `kpi_setting`, levensduur van het gereedschap.
-- [ ] **PLC-verbinding weg zichtbaar maken.** Nu blijft de laatste status staan (bijv. `PRODUCTIE`) en telt die tijd mee als productie. Nodig: een duidelijke melding "geen verbinding" op het operatordashboard, en die tijd niet meetellen in de beschikbaarheid. Moet ook werken als Node-RED zelf uit staat.
-- [ ] Dubbele rijen voorkomen: valt de databaseverbinding weg net nadat een query is opgeslagen, dan schrijft Node-RED die opnieuw. `measurement_1m` kan daar al tegen; `cycle`, `machine_state` en `alarm` nog niet.
+- [x] PLC-verbinding weg is zichtbaar: status `GEEN VERBINDING`, melding op het operatordashboard, telt niet mee in de beschikbaarheid. Werkt ook als Node-RED uit staat.
+- [ ] Navragen of de PLC buiten productietijd aan blijft. Gaat hij 's avonds of in het weekend uit, dan gaat de alert "Geen gegevens uit de PLC" elke keer af.
+- [ ] Productie deze dienst (operatordashboard) telt cycli, en mist dus stuks die zonder verbinding gemaakt zijn. Overwegen: rekenen met de PLC-teller `kpi_goed_count`.
+- [x] Geen dubbele rijen in `cycle`, `machine_state` en `alarm` als Node-RED een query opnieuw verstuurt.
 
 ### Uitrollen
 - [ ] Images vooraf bouwen en meeleveren (`docker save` / `docker load`, of een registry), zodat er op de server niets gebouwd of gedownload hoeft te worden.
@@ -63,7 +65,7 @@ overdracht juist zwaarder.
 ## 3. Bewaking
 
 - [ ] Echt contactpunt invullen in `grafana/provisioning/alerting/kpi_alerts.yml` (e-mail of Teams i.p.v. `TODO-contactpunt.invalid`).
-- [ ] Alert "geen data": geen nieuwe rij in `measurement_1m` in de afgelopen 5 minuten. Belangrijk, want zonder data gaan de alerts voor OEE en stilstand ook niet af.
+- [x] Alert "Geen gegevens uit de PLC" na 5 minuten (`kpi_setting.geen_data_alarm_min`). Wordt pas verstuurd als het contactpunt is ingevuld.
 - [ ] Alert als de back-up mislukt of te oud is.
 - [ ] Healthchecks toevoegen voor `grafana` en `nodered`.
 - [ ] Alert op vrije schijfruimte.

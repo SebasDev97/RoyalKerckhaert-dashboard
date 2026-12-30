@@ -28,7 +28,9 @@ INSERT INTO kpi_setting VALUES
     ('oee_venster_min',             60, 'min', 'Venster waarover de OEE-alert rekent'),
     ('oee_min_gepland_min',         30, 'min', 'OEE-alert alleen beoordelen als er minstens zoveel geplande tijd in het venster zit'),
     ('stilstand_alarm_min',         15, 'min', 'Alert bij ongeplande stilstand (storing/stilstand) langer dan dit, tijdens geplande productie'),
-    ('gereedschap_alarm_pct',       10, '%',   'Alert als de resterende levensduur van een gereedschap lager is');
+    ('gereedschap_alarm_pct',       10, '%',   'Alert als de resterende levensduur van een gereedschap lager is'),
+    ('verbinding_weg_min',           2, 'min', 'Zo lang geen gegevens uit de PLC = status GEEN VERBINDING (minimaal 2: er komt één keer per minuut iets binnen)'),
+    ('geen_data_alarm_min',          5, 'min', 'Alert als er zo lang geen gegevens uit de PLC zijn');
 
 -- ---------------------------------------------------------------------
 -- Indeling van machinestatussen (geplande tegenover ongeplande stilstand)
@@ -36,7 +38,7 @@ INSERT INTO kpi_setting VALUES
 -- ---------------------------------------------------------------------
 CREATE TABLE machine_state_category (
     state     text PRIMARY KEY,
-    category  text NOT NULL CHECK (category IN ('productie', 'gepland', 'ongepland', 'uit'))
+    category  text NOT NULL CHECK (category IN ('productie', 'gepland', 'ongepland', 'uit', 'onbekend'))
 );
 
 INSERT INTO machine_state_category VALUES
@@ -45,7 +47,8 @@ INSERT INTO machine_state_category VALUES
     ('KALIBRATIE', 'gepland'),     -- kalibratie telt als stilstand, niet als draaitijd
     ('STORING',    'ongepland'),
     ('STILSTAND',  'ongepland'),
-    ('UIT',        'uit');
+    ('UIT',        'uit'),
+    ('GEEN VERBINDING', 'onbekend');   -- telt nergens mee: de machine kan gewoon gedraaid hebben
 
 -- ---------------------------------------------------------------------
 -- Toename van een teller per meetpunt binnen [t0, t1)
@@ -175,6 +178,7 @@ WITH s AS (
            lag(ms.product) OVER w AS prev_product,
            lead(ms.time)   OVER w AS next_time
     FROM machine_state ms
+    WHERE ms.state <> 'GEEN VERBINDING'     -- een onderbreking van de verbinding splitst een run niet
     WINDOW w AS (ORDER BY ms.time)
 ),
 g AS (

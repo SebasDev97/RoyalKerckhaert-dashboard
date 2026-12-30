@@ -21,8 +21,8 @@ contract tussen de PLC, de koppeling (Node-RED in de lijnmodus, de simulator in 
   telt de nieuwe stand als toename vanaf 0.
 - **Geen orders.** Er wordt één type hoefijzer geproduceerd tot de machine stopt of omgesteld wordt. Een
   **run** is een aaneengesloten periode met hetzelfde product: een nieuwe run begint bij een productwissel
-  of bij opstart na `UIT`. Een storing beëindigt een run niet. Runs worden afgeleid uit `machine_state`
-  (view `v_run`); de PLC hoeft daarvoor niets te resetten.
+  of bij opstart na `UIT`. Een storing of een onderbroken verbinding beëindigt een run niet. Runs worden
+  afgeleid uit `machine_state` (view `v_run`); de PLC hoeft daarvoor niets te resetten.
 - **Eén productielijn**: er is geen machine-dimensie.
 - **Grenzen in de database**: alert-drempels in `kpi_setting`, levensduur gereedschap in
   `device.rated_life_cycles`. De kleuren van gauges en stats zijn alleen weergave.
@@ -89,8 +89,8 @@ Node-RED doet dit in `nodered/flows/flows.json`; de werking staat in [KOPPELING.
 | `fn_kpi_oee(t0, t1)` | geplande tijd, draaitijd, stilstand, goed, uitval, B, P, K, OEE en controle |
 | `v_tool_life` | slagen sinds montage en resterende levensduur per gereedschap |
 | `fn_current_unplanned_stop()` | huidige aaneengesloten ongeplande stilstand (minuten) |
-| `kpi_setting` | alert-drempels |
-| `machine_state_category` | indeling van statussen in productie / gepland / ongepland / uit |
+| `kpi_setting` | alert-drempels en de grens voor `GEEN VERBINDING` |
+| `machine_state_category` | indeling van statussen in productie / gepland / ongepland / uit / onbekend (`GEEN VERBINDING`) |
 
 **Toename van een teller.** Voor elk meetpunt: `stand − vorige stand`. Is de stand gedaald (reset), dan
 telt de nieuwe stand. Het allereerste meetpunt ooit telt `last − min` (de toename binnen dat meetpunt).
@@ -131,6 +131,7 @@ met minuutdata, omdat een reset daar niet aan de uurwaarde te zien is. Resolutie
 | Gereedschap bijna versleten | resterende levensduur < drempel (één melding per gereedschap) | `gereedschap_alarm_pct` (10) |
 | OEE onder drempel | OEE over het venster < drempel, 5 min lang; alleen bij genoeg geplande tijd | `oee_alarm_pct` (60), `oee_venster_min` (60), `oee_min_gepland_min` (30) |
 | Ongeplande stilstand te lang | aaneengesloten storing/stilstand tijdens geplande productie > drempel | `stilstand_alarm_min` (15) |
+| Geen gegevens uit de PLC | er langer dan 5 min niets is binnengekomen (ook als de database niet antwoordt) | `geen_data_alarm_min` (5) |
 
 Drempel wijzigen: `UPDATE kpi_setting SET value = 65 WHERE key = 'oee_alarm_pct';` (werkt bij de volgende
 evaluatie, binnen een minuut). Het contactpunt **Kerckhaert TD (placeholder)** is een webhook naar een

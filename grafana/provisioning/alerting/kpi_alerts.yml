@@ -162,3 +162,50 @@ groups:
               refId: C
               type: math
               expression: $A > $B
+
+      # -----------------------------------------------------------------
+      # Zonder gegevens kunnen de regels hierboven niets melden. Daarom gaat deze ook af als de
+      # database zelf niet antwoordt (noDataState / execErrState: Alerting).
+      - uid: kh-geen-data
+        title: Geen gegevens uit de PLC
+        condition: C
+        for: 0s
+        noDataState: Alerting
+        execErrState: Alerting
+        labels:
+          categorie: verbinding
+        annotations:
+          summary: 'Geen gegevens uit de PLC'
+          description: >-
+            Al {{ humanize $values.A.Value }} min niets ontvangen (kpi_setting.geen_data_alarm_min:
+            {{ $values.B.Value }} min). Controleer of de PLC aan staat, het netwerk en Node-RED
+            (KOPPELING.md, 3.3 Controleren). De overige meldingen werken nu niet.
+        notification_settings:
+          receiver: Kerckhaert TD (placeholder)
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: timescale
+            model:
+              refId: A
+              editorMode: code
+              format: table
+              rawQuery: true
+              rawSql: |
+                -- nog nooit gegevens gehad telt als een dag
+                SELECT coalesce(extract(epoch FROM now() - fn_last_contact()) / 60, 1440)::float8 AS minuten
+          - refId: B
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: timescale
+            model:
+              refId: B
+              editorMode: code
+              format: table
+              rawQuery: true
+              rawSql: SELECT value FROM kpi_setting WHERE key = 'geen_data_alarm_min'
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: math
+              expression: $A > $B
