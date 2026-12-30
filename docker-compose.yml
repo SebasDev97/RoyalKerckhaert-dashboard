@@ -46,7 +46,7 @@ services:
       DEMO_EVENT_FACTOR: "4"        # live: x keer zoveel storingen/wissels als normaal; 1 = realistisch
 
   grafana:
-    image: grafana/grafana:12.0.0
+    image: grafana/grafana:12.4.18
     restart: unless-stopped
     depends_on:
       timescaledb:

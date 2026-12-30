@@ -45,10 +45,11 @@ docker compose up -d
 Zet in de browser van het paneel deze URL (vervang het IP-adres door dat van de server):
 
 ```
-http://192.168.x.x:3000/d/kh-operator/lijn-operator?orgId=1&kiosk
+http://192.168.x.x:3000/d/kh-operator/lijn-operator?orgId=1&kiosk&hideLogo
 ```
 
-`kiosk` verbergt menu's. Anonieme toegang met alleen-lezen-rechten staat aan, dus het paneel hoeft niet in te loggen.
+`kiosk` verbergt menu's en `hideLogo` de balk "Powered by Grafana", die anders over het onderste paneel valt.
+Anonieme toegang met alleen-lezen-rechten staat aan, dus het paneel hoeft niet in te loggen.
 Het operatordashboard is ontworpen voor 1280×800. Test de snelheid op het paneel zelf, want het eX710 heeft 1 GB RAM.
 
 ## Wat staat er op de dashboards?

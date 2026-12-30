@@ -10,6 +10,7 @@ overdracht juist zwaarder.
 
 ### Eerst uitzoeken (kan de aanpak nog veranderen)
 - [ ] Operatordashboard testen op de Exor eX710 (1 GB RAM), met de nieuwe Grafana-versie: werkt het in de browser van het paneel? Daarna een hele dienst laten draaien: geheugengebruik en verversingsinterval. Werkt het niet, dan is voor de operator een andere oplossing nodig.
+- [ ] Operatordashboard passend maken voor 1280×800: het is nu 33 pixels te hoog, en in de kalibratiecheck vallen de vijfde parameter en de kolom *Status* (OK/AANPASSEN) buiten beeld.
 - [ ] Afspraak met de PLC-programmeur plannen. De `TODO_`-signalen en de echte NodeIds hangen daarvan af en duren waarschijnlijk het langst.
 - [ ] De vragen aan de IT-afdeling (hieronder) uitzetten.
 
@@ -47,7 +48,7 @@ overdracht juist zwaarder.
 - [ ] Optioneel: HTTPS voor Grafana.
 
 ### Versies
-- [ ] Grafana 12.0.0 upgraden naar minimaal 12.4: 12.0 krijgt sinds februari 2026 geen updates meer en bevat een bekend lek (CVE-2025-4123). Daarna alle dashboards en alerts nalopen.
+- [x] Grafana 12.0.0 upgraden naar 12.4.18 (30-12-2026). 12.4 krijgt updates tot mei 2027; daarna opnieuw upgraden.
 - [ ] `timescale/timescaledb:latest-pg16` vervangen door een exacte versie (net als Grafana en Node-RED).
 
 ## 2. Gegevens veiligstellen

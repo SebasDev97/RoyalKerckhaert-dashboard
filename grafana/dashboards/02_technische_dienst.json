@@ -1356,6 +1356,10 @@
             },
             "properties": [
               {
+                "id": "custom.spanNulls",
+                "value": true
+              },
+              {
                 "id": "custom.lineStyle",
                 "value": {
                   "fill": "dash",
@@ -1584,6 +1588,10 @@
               "options": "^Waarschuwingsgrens|^Alarmgrens"
             },
             "properties": [
+              {
+                "id": "custom.spanNulls",
+                "value": true
+              },
               {
                 "id": "custom.lineStyle",
                 "value": {

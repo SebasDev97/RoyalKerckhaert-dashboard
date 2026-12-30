@@ -176,7 +176,7 @@ Andere computers in hetzelfde netwerk kunnen het dashboard ook openen. Gebruik d
    op het hele scherm, zonder menu's en zonder in te loggen:
 
 ```
-http://192.168.1.25:3000/d/kh-operator/lijn-operator?orgId=1&kiosk
+http://192.168.1.25:3000/d/kh-operator/lijn-operator?orgId=1&kiosk&hideLogo
 ```
 
 > **Tip:** vraag de IT-afdeling om een **vast IP-adres** voor de computer met het dashboard. Anders kan
