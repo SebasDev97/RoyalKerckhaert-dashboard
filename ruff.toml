@@ -1,6 +1,7 @@
 # Stijl- en foutcontrole voor alle Python in de repo:  ruff format . && ruff check .
 line-length = 120
 target-version = "py312"
+src = ["simulator", "plc-emulator"]  # eigen modules, voor de volgorde van de imports
 
 [lint]
 select = ["E", "F", "W", "I", "B", "UP", "SIM", "C90"]

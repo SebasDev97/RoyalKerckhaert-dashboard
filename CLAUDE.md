@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 A working prototype of a production-line dashboard for a horseshoe line (Kerckhaert): TimescaleDB + Grafana, with a Python simulator filling the database until real integrations (IO-Link master ifm AL1306 via MQTT/REST, Hitachi PLC via OPC UA, through Node-RED) replace it. All user-facing text, SQL comments, dashboard titles and the README are in **Dutch**; keep new content in Dutch.
 
-There is no build step or linter. Everything runs through Docker Compose. Tests: `test/kpi_test.py` (KPI layer) and `test/koppeling_test.py` (PLC → Node-RED → DB chain, against the PLC emulator).
+There is no build step. Python is formatted and linted with ruff (`ruff.toml`). Everything runs through Docker Compose. Tests: `test/kpi_test.py` (KPI layer) and `test/koppeling_test.py` (PLC → Node-RED → DB chain, against the PLC emulator).
 
 ## Commands
 
@@ -14,7 +14,8 @@ There is no build step or linter. Everything runs through Docker Compose. Tests:
 docker compose up -d                 # start; http://localhost:3000 (admin/admin)
 docker compose down -v && docker compose up -d   # wipe all data and re-run DB init + 14-day history
 docker compose logs -f simulator     # watch history generation / live simulation
-docker compose up -d --build simulator   # after editing simulator.py
+docker compose up -d --build simulator   # after editing simulator/*.py
+ruff format . && ruff check .        # Python style (ruff.toml)
 psql postgresql://postgres:lijn_admin@localhost:5432/lijn   # query the DB directly
 docker compose run --rm -v "$PWD":/repo -w /repo simulator python test/kpi_test.py   # KPI test (separate DB lijn_test)
 
@@ -50,7 +51,7 @@ docker compose -f docker-compose.yml -f docker-compose.lijn.yml --profile emulat
 
 **Dashboards:** `01_operator.json` (uid `kh-operator`, Exor eX710 kiosk at 1280×800 with 1 GB RAM, so keep queries light; it is the Grafana home dashboard), `02_technische_dienst.json` (`kh-technische-dienst`), `03_rnd.json` (`kh-rnd`), `04_productie.json` (`kh-productie`) and `05_onderhoud.json` (`kh-onderhoud`). The last two use a datasource variable `${ds}` (`timescale` or `timescale-test`) and timezone Europe/Amsterdam. Panels are raw SQL (`rawQuery: true`, `editorMode: code`) against the `timescale` datasource. Keep the uids stable because the kiosk URL depends on them.
 
-**Simulator (`simulator/simulator.py`):** a single file. `Line.step(t, dt)` advances the line per second. `Buffer` batches inserts, `Aggregator` rolls per-second samples into minute rows, and `Registry` resolves `(tag, key)` → `signal_id`. On an empty DB it generates `HISTORY_DAYS` of history, fixes the serial sequences and refreshes the continuous aggregates. On restart, `resume()` reads counters back from `v_signal_latest` and closes open alarms, events and calibrations. It contains intentional correlations (dirty OGD550 lens → "no blank" alarms, motor heating → overload, marginal calibrations → scrap, valve V2 short circuits, V1 replaced 9 days ago). Dashboards are designed to show these, so preserve them when changing the simulator. Env: `HISTORY_DAYS`, `LIVE_IGNORE_SCHEDULE`, `DEMO_EVENT_FACTOR` (set in `docker-compose.yml`).
+**Simulator (`simulator/`):** `simulator.py` (entry point: history, resume, live loop), `line.py` (the line model), `storage.py` (`Buffer`, `Registry`, `Aggregator`), `records.py` (dataclasses; field names of `Alarm`/`Calibration`/`DeviceEvent` are the column names) and `config.py` (env vars and constants). `Line.step(t, dt)` advances the line per second. `Buffer` batches inserts, `Aggregator` rolls per-second samples into minute rows, and `Registry` resolves `(tag, key)` → `signal_id`. On an empty DB it generates `HISTORY_DAYS` of history, fixes the serial sequences and refreshes the continuous aggregates. On restart, `resume()` reads counters back from `v_signal_latest` and closes open alarms, events and calibrations. It contains intentional correlations (dirty OGD550 lens → "no blank" alarms, motor heating → overload, marginal calibrations → scrap, valve V2 short circuits, V1 replaced 9 days ago). Dashboards are designed to show these, so preserve them when changing the simulator. Env: `HISTORY_DAYS`, `LIVE_IGNORE_SCHEDULE`, `DEMO_EVENT_FACTOR` (set in `docker-compose.yml`).
 
 ## Gotchas
 

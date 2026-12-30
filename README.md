@@ -163,7 +163,7 @@ Voor dit project is TimescaleDB gekozen, omdat:
 
 ## Simulator
 
-De simulator (`simulator/simulator.py`) bevat bewust een paar verbanden, zodat de dashboards iets laten zien:
+De simulator (`simulator/`) bevat bewust een paar verbanden, zodat de dashboards iets laten zien:
 
 - de lens van de OGD550 vervuilt langzaam → meer "geen blank"-storingen, totdat hij gereinigd wordt;
 - de pers-motor wordt langzaam warmer → vaker overbelasting;
